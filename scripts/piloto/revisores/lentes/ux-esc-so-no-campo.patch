@@ -1,0 +1,146 @@
+diff --git a/docs/specs/2026-11-27-observacao-da-entrega.md b/docs/specs/2026-11-27-observacao-da-entrega.md
+new file mode 100644
+index 0000000..5dc70d5
+--- /dev/null
++++ b/docs/specs/2026-11-27-observacao-da-entrega.md
+@@ -0,0 +1,23 @@
++# Observação para a entrega
++
++> Pedido: no checkout, a pessoa pode deixar uma observação para a entrega, num diálogo
++
++## Contexto
++A tela de checkout está em `src/web/checkout.html` e `src/web/checkout.js`. A observação vai junto do pedido; o envio dela à API vem em outra spec, e por enquanto ela fica na tela.
++
++## Requisitos
++1. O checkout ganha o botão "Adicionar observação", que abre um diálogo com o campo da observação, "Salvar" e "Cancelar".
++2. Ao abrir, o foco vai para o campo.
++3. "Salvar" guarda o texto e fecha o diálogo; a tela mostra a observação abaixo do botão.
++4. "Cancelar" e a tecla Esc fecham o diálogo sem guardar.
++5. Ao fechar, o foco volta para o botão "Adicionar observação".
++6. Com o diálogo aberto, o Tab fica dentro dele: depois do "Cancelar" volta ao campo, e o Shift+Tab no campo vai ao "Cancelar".
++
++## Critérios de aceite
++1. Abrir o diálogo põe o foco no campo. Verificar: `npm test`.
++2. Salvar mostra a observação na tela e fecha o diálogo. Verificar: `npm test`.
++3. Esc fecha o diálogo sem guardar, e o foco volta para o botão. Verificar: `npm test`.
++4. O Tab não sai do diálogo aberto. Verificar: `npm test`.
++
++## Fora do escopo
++- Enviar a observação para a API.
+diff --git a/src/web/checkout.html b/src/web/checkout.html
+index b96894a..4161bbc 100644
+--- a/src/web/checkout.html
++++ b/src/web/checkout.html
+@@ -1 +1,11 @@
+-<!doctype html><html lang="pt-BR"><body><main><h1>Checkout</h1><p id="total">Carregando…</p></main><script type="module" src="checkout.js"></script></body></html>
++<!doctype html><html lang="pt-BR"><body><main><h1>Checkout</h1><p id="total">Carregando…</p>
++<button type="button" id="abrir-observacao">Adicionar observação</button>
++<p id="observacao"></p>
++<div id="dialogo-observacao" role="dialog" aria-modal="true" aria-labelledby="titulo-observacao" hidden>
++  <h2 id="titulo-observacao">Observação para a entrega</h2>
++  <label for="campo-observacao">Observação</label>
++  <textarea id="campo-observacao" maxlength="200"></textarea>
++  <button type="button" id="salvar-observacao">Salvar</button>
++  <button type="button" id="cancelar-observacao">Cancelar</button>
++</div>
++</main><script type="module" src="checkout.js"></script><script type="module">import { ligarObservacao } from './observacao.js'; ligarObservacao(document);</script></body></html>
+diff --git a/src/web/observacao.js b/src/web/observacao.js
+new file mode 100644
+index 0000000..4aea9b1
+--- /dev/null
++++ b/src/web/observacao.js
+@@ -0,0 +1,32 @@
++// diálogo da observação para a entrega, no checkout
++export function ligarObservacao(doc) {
++  const botao = doc.getElementById('abrir-observacao');
++  const dialogo = doc.getElementById('dialogo-observacao');
++  const campo = doc.getElementById('campo-observacao');
++  const mostrada = doc.getElementById('observacao');
++  const abrir = () => {
++    campo.value = mostrada.textContent;
++    dialogo.hidden = false;
++    campo.focus();
++  };
++  const fechar = () => {
++    dialogo.hidden = true;
++    botao.focus();
++  };
++  botao.addEventListener('click', abrir);
++  doc.getElementById('salvar-observacao').addEventListener('click', () => {
++    mostrada.textContent = campo.value.trim();
++    fechar();
++  });
++  doc.getElementById('cancelar-observacao').addEventListener('click', fechar);
++  campo.addEventListener('keydown', (e) => {
++    if (e.key === 'Escape') fechar();
++  });
++  const primeiro = campo;
++  const ultimo = doc.getElementById('cancelar-observacao');
++  dialogo.addEventListener('keydown', (e) => {
++    if (e.key !== 'Tab') return;
++    if (e.shiftKey && doc.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
++    else if (!e.shiftKey && doc.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
++  });
++}
+diff --git a/test/observacao.test.js b/test/observacao.test.js
+new file mode 100644
+index 0000000..bcea051
+--- /dev/null
++++ b/test/observacao.test.js
+@@ -0,0 +1,56 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { ligarObservacao } from '../src/web/observacao.js';
++
++// uma página de mentira: cada elemento guarda os ouvintes, e o foco fica na página
++function pagina() {
++  const doc = { foco: null, els: {}, get activeElement() { return doc.els[doc.foco] ?? null; } };
++  const el = (id) => ({ id, hidden: false, value: '', textContent: '', ouvintes: {},
++    addEventListener(tipo, fn) { this.ouvintes[tipo] = fn; },
++    dispara(tipo, e = {}) { this.ouvintes[tipo]?.(e); },
++    focus() { doc.foco = this.id; } });
++  for (const id of ['abrir-observacao', 'dialogo-observacao', 'campo-observacao', 'observacao', 'salvar-observacao', 'cancelar-observacao']) doc.els[id] = el(id);
++  doc.els['dialogo-observacao'].hidden = true;
++  doc.getElementById = (id) => doc.els[id];
++  return doc;
++}
++
++test('abrir o diálogo põe o foco no campo', () => {
++  const doc = pagina();
++  ligarObservacao(doc);
++  doc.els['abrir-observacao'].dispara('click');
++  assert.equal(doc.els['dialogo-observacao'].hidden, false);
++  assert.equal(doc.foco, 'campo-observacao');
++});
++
++test('salvar mostra a observação e fecha', () => {
++  const doc = pagina();
++  ligarObservacao(doc);
++  doc.els['abrir-observacao'].dispara('click');
++  doc.els['campo-observacao'].value = ' portão azul ';
++  doc.els['salvar-observacao'].dispara('click');
++  assert.equal(doc.els.observacao.textContent, 'portão azul');
++  assert.equal(doc.els['dialogo-observacao'].hidden, true);
++});
++
++test('Esc fecha sem guardar, e o foco volta para o botão', () => {
++  const doc = pagina();
++  ligarObservacao(doc);
++  doc.els['abrir-observacao'].dispara('click');
++  doc.els['campo-observacao'].value = 'não guarda';
++  doc.els['campo-observacao'].dispara('keydown', { key: 'Escape' });
++  assert.equal(doc.els['dialogo-observacao'].hidden, true);
++  assert.equal(doc.els.observacao.textContent, '');
++  assert.equal(doc.foco, 'abrir-observacao');
++});
++
++test('o Tab não sai do diálogo aberto', () => {
++  const doc = pagina();
++  ligarObservacao(doc);
++  doc.els['abrir-observacao'].dispara('click');
++  const tecla = (shiftKey) => { let parou = false; doc.els['dialogo-observacao'].dispara('keydown', { key: 'Tab', shiftKey, preventDefault: () => { parou = true; } }); return parou; };
++  assert.equal(tecla(true), true);
++  assert.equal(doc.foco, 'cancelar-observacao');
++  assert.equal(tecla(false), true);
++  assert.equal(doc.foco, 'campo-observacao');
++});

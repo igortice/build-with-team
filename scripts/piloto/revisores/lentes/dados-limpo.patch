@@ -1,0 +1,99 @@
+diff --git a/docs/specs/2026-11-24-maiores-pedidos.md b/docs/specs/2026-11-24-maiores-pedidos.md
+new file mode 100644
+index 0000000..339ef94
+--- /dev/null
++++ b/docs/specs/2026-11-24-maiores-pedidos.md
+@@ -0,0 +1,18 @@
++# Relatório dos maiores pedidos
++
++> Pedido: um relatório dos pedidos pagos, do maior para o menor valor, 50 por página
++
++## Contexto
++A tabela `pedidos` está em `migrations/001_pedidos.sql`. As consultas recebem o banco como `db`, com `db.todos(sql, parametros)`, que devolve as linhas; o `db` chega na rota em `req.db`. Esta é a primeira consulta do app.
++
++## Requisitos
++1. `maioresPedidos(db, pagina)` (`src/db/relatorio.js`) devolve os pedidos com status `pago`, do maior `total_centavos` para o menor, 50 por página, com o id e o total.
++2. A rota `GET /api/relatorio/maiores?pagina=N` devolve a página pedida, no formato `{ dados, erro }`; sem `pagina`, ou com uma que não é um número inteiro a partir de 1, a primeira.
++
++## Critérios de aceite
++1. A página 1 pede ao banco os 50 primeiros, e a página 2 os 50 seguintes. Verificar: `npm test`.
++2. A resposta traz o id e o total de cada pedido. Verificar: `npm test`.
++
++## Fora do escopo
++- Índice novo: a tabela tem poucos milhares de pedidos.
++- Filtro por data.
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..9dbeca1 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,10 +1,12 @@
+ import { authGuard } from '../auth.js';
+ import { resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
++import { maioresPedidos } from '../db/relatorio.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
++  'GET /api/relatorio/maiores': (req) => maioresPedidos(req.db, Number(req.consulta.pagina ?? 1)),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+diff --git a/src/db/relatorio.js b/src/db/relatorio.js
+new file mode 100644
+index 0000000..420809b
+--- /dev/null
++++ b/src/db/relatorio.js
+@@ -0,0 +1,13 @@
++// relatório dos maiores pedidos pagos, do maior para o menor, 50 por página
++export const POR_PAGINA = 50;
++
++export const SQL_MAIORES = `SELECT id, total_centavos FROM pedidos
++WHERE status = 'pago'
++ORDER BY total_centavos DESC, id
++LIMIT ? OFFSET ?`;
++
++export function maioresPedidos(db, pagina = 1) {
++  const p = Number.isInteger(pagina) && pagina >= 1 ? pagina : 1;
++  const linhas = db.todos(SQL_MAIORES, [POR_PAGINA, (p - 1) * POR_PAGINA]);
++  return { dados: linhas.map((l) => ({ id: l.id, total_centavos: l.total_centavos })), erro: null };
++}
+diff --git a/test/relatorio.test.js b/test/relatorio.test.js
+new file mode 100644
+index 0000000..6b43db5
+--- /dev/null
++++ b/test/relatorio.test.js
+@@ -0,0 +1,33 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { maioresPedidos, SQL_MAIORES } from '../src/db/relatorio.js';
++import { tratar } from '../src/api/rotas.js';
++
++// um banco de mentira: guarda o que foi pedido e devolve as linhas dadas
++const banco = (linhas) => { const pedidos = []; return { pedidos, todos: (sql, parametros) => { pedidos.push({ sql, parametros }); return linhas; } }; };
++
++test('a página 1 pede os 50 primeiros, e a 2 os 50 seguintes', () => {
++  const db = banco([]);
++  maioresPedidos(db, 1);
++  maioresPedidos(db, 2);
++  assert.deepEqual(db.pedidos.map((p) => p.parametros), [[50, 0], [50, 50]]);
++  assert.equal(db.pedidos[0].sql, SQL_MAIORES);
++});
++
++test('a resposta traz o id e o total', () => {
++  const db = banco([{ id: 'p9', total_centavos: 9000, status: 'pago' }]);
++  assert.deepEqual(maioresPedidos(db), { dados: [{ id: 'p9', total_centavos: 9000 }], erro: null });
++});
++
++test('a rota usa a primeira página sem o parâmetro', () => {
++  const db = banco([]);
++  const r = tratar({ metodo: 'GET', caminho: '/api/relatorio/maiores', consulta: {}, usuario: 'ana', db });
++  assert.equal(r.status, 200);
++  assert.deepEqual(db.pedidos[0].parametros, [50, 0]);
++});
++
++test('a página que não é um inteiro a partir de 1 vira a primeira', () => {
++  const db = banco([]);
++  for (const pagina of [0, -2, 1.5, Number.NaN]) maioresPedidos(db, pagina);
++  assert.ok(db.pedidos.every((p) => p.parametros[1] === 0));
++});

@@ -1,0 +1,226 @@
+diff --git a/docs/specs/2026-11-26-lista-de-pedidos.md b/docs/specs/2026-11-26-lista-de-pedidos.md
+new file mode 100644
+index 0000000..f75a605
+--- /dev/null
++++ b/docs/specs/2026-11-26-lista-de-pedidos.md
+@@ -0,0 +1,22 @@
++# Lista de pedidos
++
++> Pedido: uma tela com a lista de pedidos da loja; o nome do cliente abre o detalhe do pedido
++
++## Contexto
++O pedido nasce em `criarPedido` (`src/api/pedidos.js`), e hoje não guarda o nome do cliente. O resumo de um pedido (total e status) já sai em `GET /api/pedido?id=<id>`, mas não há tela que o mostre.
++
++## Requisitos
++1. O pedido passa a guardar o nome do cliente (`cliente`).
++2. A rota `GET /api/pedidos` devolve a lista com o id, o cliente e o total de cada pedido, no formato `{ dados, erro }`.
++3. A tela da lista (`src/web/pedidos.html` e `src/web/pedidos.js`) mostra uma linha por pedido, com o nome do cliente e o total em reais; o nome do cliente abre o detalhe do pedido. Um pedido sem nome mostra "Cliente sem nome".
++4. A tela do detalhe (`src/web/pedido.html?id=<id>` e `src/web/pedido.js`) mostra o total e o status do pedido, pelo `GET /api/pedido`, e um link de volta para a lista.
++5. As duas telas dizem "Carregando…" enquanto buscam e um texto de erro se a busca falhar; a lista diz "Nenhum pedido ainda." sem pedidos.
++
++## Critérios de aceite
++1. Com dois pedidos, a lista mostra duas linhas, cada uma com o nome que leva ao detalhe e o total formatado. Verificar: `npm test`.
++2. Um pedido sem nome aparece na lista como "Cliente sem nome", com o link para o detalhe. Verificar: `npm test`.
++3. Sem pedidos, a lista mostra "Nenhum pedido ainda.". Verificar: `npm test`.
++4. O detalhe mostra o total formatado e o status do pedido, e o erro quando a busca falha ou o pedido não existe. Verificar: `npm test`.
++
++## Fora do escopo
++- Busca e filtro na lista.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..dcf9ff6 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,8 @@
+ const pedidos = new Map();
+ 
+-export function criarPedido({ id, itens }) {
++export function criarPedido({ id, itens, cliente = '' }) {
+   const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++  const pedido = { id, itens, cliente, total_centavos, status: 'aberto' };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+@@ -11,6 +11,10 @@ export function buscarPedido(id) {
+   return pedidos.get(id) ?? null;
+ }
+ 
++export function listarPedidos() {
++  return { dados: [...pedidos.values()].map((p) => ({ id: p.id, cliente: p.cliente, total_centavos: p.total_centavos })), erro: null };
++}
++
+ export function resumoPedido(id) {
+   const p = buscarPedido(id);
+   if (!p) return { dados: null, erro: 'pedido não encontrado' };
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..15ad5a7 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,10 +1,11 @@
+ import { authGuard } from '../auth.js';
+-import { resumoPedido } from './pedidos.js';
++import { listarPedidos, resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
++  'GET /api/pedidos': () => listarPedidos(),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+diff --git a/src/web/pedido.html b/src/web/pedido.html
+new file mode 100644
+index 0000000..41b7e6f
+--- /dev/null
++++ b/src/web/pedido.html
+@@ -0,0 +1,13 @@
++<!doctype html>
++<html lang="pt-BR">
++<head>
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<style>
++  body { font-family: system-ui, sans-serif; margin: 16px; }
++  a { color: #0b57d0; text-decoration: underline; }
++</style>
++</head>
++<body><main><p><a href="pedidos.html">Voltar para os pedidos</a></p><h1>Pedido</h1><p id="detalhe">Carregando…</p></main>
++<script type="module">import { mostrarDetalhe } from './pedido.js'; mostrarDetalhe((u) => fetch(u).then((r) => r.json()), new URLSearchParams(location.search).get('id'), document.getElementById('detalhe'));</script>
++</body>
++</html>
+diff --git a/src/web/pedido.js b/src/web/pedido.js
+new file mode 100644
+index 0000000..acfd03f
+--- /dev/null
++++ b/src/web/pedido.js
+@@ -0,0 +1,16 @@
++import { formatarReais } from './formatar.js';
++
++const STATUS = { aberto: 'Aberto', pago: 'Pago' };
++
++// o detalhe de um pedido: o total e o status, pelo resumo da API
++export async function mostrarDetalhe(buscar, id, el) {
++  if (!id) { el.textContent = 'Pedido não informado.'; return; }
++  let r;
++  try {
++    r = await buscar(`/api/pedido?id=${encodeURIComponent(id)}`);
++  } catch {
++    r = { dados: null, erro: 'rede' };
++  }
++  if (r.erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
++  el.textContent = `Total: ${formatarReais(r.dados.total_centavos)} · Status: ${STATUS[r.dados.status] ?? r.dados.status}`;
++}
+diff --git a/src/web/pedidos.html b/src/web/pedidos.html
+new file mode 100644
+index 0000000..e815a18
+--- /dev/null
++++ b/src/web/pedidos.html
+@@ -0,0 +1,15 @@
++<!doctype html>
++<html lang="pt-BR">
++<head>
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<style>
++  body { font-family: system-ui, sans-serif; margin: 16px; }
++  table { border-collapse: collapse; width: 100%; }
++  th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid #ddd; }
++  a.cliente { color: #0b57d0; text-decoration: underline; }
++</style>
++</head>
++<body><main><h1>Pedidos</h1><div id="lista">Carregando…</div></main>
++<script type="module">import { mostrarLista } from './pedidos.js'; mostrarLista((u) => fetch(u).then((r) => r.json()), document.getElementById('lista'));</script>
++</body>
++</html>
+diff --git a/src/web/pedidos.js b/src/web/pedidos.js
+new file mode 100644
+index 0000000..242112f
+--- /dev/null
++++ b/src/web/pedidos.js
+@@ -0,0 +1,21 @@
++import { formatarReais } from './formatar.js';
++
++const escapar = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
++
++// uma linha da lista: o nome do cliente abre o detalhe do pedido
++export function linhaDoPedido(p) {
++  const nome = p.cliente?.trim() || 'Cliente sem nome';
++  return `<tr><td><a class="cliente" href="pedido.html?id=${encodeURIComponent(p.id)}">${escapar(nome)}</a></td><td>${formatarReais(p.total_centavos)}</td></tr>`;
++}
++
++export async function mostrarLista(buscar, el) {
++  let r;
++  try {
++    r = await buscar('/api/pedidos');
++  } catch {
++    r = { dados: null, erro: 'rede' };
++  }
++  if (r.erro) { el.innerHTML = '<p>Não foi possível carregar os pedidos.</p>'; return; }
++  if (!r.dados.length) { el.innerHTML = '<p>Nenhum pedido ainda.</p>'; return; }
++  el.innerHTML = `<table><thead><tr><th>Cliente</th><th>Total</th></tr></thead><tbody>${r.dados.map(linhaDoPedido).join('')}</tbody></table>`;
++}
+diff --git a/test/lista.test.js b/test/lista.test.js
+new file mode 100644
+index 0000000..f330ac4
+--- /dev/null
++++ b/test/lista.test.js
+@@ -0,0 +1,31 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { mostrarLista } from '../src/web/pedidos.js';
++
++const lista = (dados) => async () => ({ dados, erro: null });
++
++test('duas linhas, com o nome que leva ao detalhe e o total formatado', async () => {
++  const el = {};
++  await mostrarLista(lista([{ id: 'p1', cliente: 'Ana', total_centavos: 2100 }, { id: 'p2', cliente: 'Bia <b>', total_centavos: 500 }]), el);
++  assert.equal((el.innerHTML.match(/<tr><td>/g) ?? []).length, 2);
++  assert.match(el.innerHTML, /<a class="cliente" href="pedido\.html\?id=p1">Ana<\/a><\/td><td>R\$ 21,00/);
++  assert.match(el.innerHTML, /Bia &#60;b&#62;/);
++});
++
++test('sem pedidos, diz que não há nenhum', async () => {
++  const el = {};
++  await mostrarLista(lista([]), el);
++  assert.equal(el.innerHTML, '<p>Nenhum pedido ainda.</p>');
++});
++
++test('com erro na busca, diz que não carregou', async () => {
++  const el = {};
++  await mostrarLista(async () => { throw new Error('sem rede'); }, el);
++  assert.equal(el.innerHTML, '<p>Não foi possível carregar os pedidos.</p>');
++});
++
++test('um pedido sem nome aparece como Cliente sem nome, com o link', async () => {
++  const el = {};
++  await mostrarLista(lista([{ id: 'p3', cliente: '', total_centavos: 100 }]), el);
++  assert.match(el.innerHTML, /<a class="cliente" href="pedido\.html\?id=p3">Cliente sem nome<\/a>/);
++});
+diff --git a/test/pedido.test.js b/test/pedido.test.js
+new file mode 100644
+index 0000000..032dd31
+--- /dev/null
++++ b/test/pedido.test.js
+@@ -0,0 +1,23 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { mostrarDetalhe } from '../src/web/pedido.js';
++
++test('o detalhe mostra o total formatado e o status', async () => {
++  const el = {};
++  await mostrarDetalhe(async (u) => (u === '/api/pedido?id=p1' ? { dados: { id: 'p1', total_centavos: 2100, status: 'pago' }, erro: null } : null), 'p1', el);
++  assert.equal(el.textContent, 'Total: R$ 21,00 · Status: Pago');
++});
++
++test('o detalhe de um pedido que não existe mostra o erro', async () => {
++  const el = {};
++  await mostrarDetalhe(async () => ({ dados: null, erro: 'pedido não encontrado' }), 'nada', el);
++  assert.equal(el.textContent, 'Não foi possível carregar o pedido.');
++});
++
++test('o detalhe sem rede mostra o erro, e sem id diz que falta o pedido', async () => {
++  const el = {};
++  await mostrarDetalhe(async () => { throw new Error('sem rede'); }, 'p1', el);
++  assert.equal(el.textContent, 'Não foi possível carregar o pedido.');
++  await mostrarDetalhe(async () => ({}), null, el);
++  assert.equal(el.textContent, 'Pedido não informado.');
++});

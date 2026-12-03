@@ -1,0 +1,44 @@
+diff --git a/docs/specs/2026-11-05-legenda-do-total.md b/docs/specs/2026-11-05-legenda-do-total.md
+new file mode 100644
+index 0000000..cfc4790
+--- /dev/null
++++ b/docs/specs/2026-11-05-legenda-do-total.md
+@@ -0,0 +1,16 @@
++# Legenda do total no checkout
++
++> Pedido: trocar "Total:" por "Total do pedido:" na tela de checkout
++
++## Contexto
++O texto nasce em `mostrarTotal`, em `src/web/checkout.js`.
++
++## Requisitos
++1. O checkout mostra `Total do pedido: R$ 21,00` no lugar de `Total: R$ 21,00`.
++
++## Critérios de aceite
++1. `mostrarTotal` escreve `Total do pedido: R$ 21,00`. Verificar: `npm test`.
++2. Num celular, o texto cabe numa linha, sem cortar o valor. Verificar: verificação manual.
++
++## Fora do escopo
++- Outras telas.
+diff --git a/src/web/checkout.js b/src/web/checkout.js
+index 2b2ed95..8a58cb9 100644
+--- a/src/web/checkout.js
++++ b/src/web/checkout.js
+@@ -4,5 +4,5 @@ import { formatarReais } from './formatar.js';
+ export async function mostrarTotal(buscar, id, el) {
+   const { dados, erro } = await buscar(`/api/pedido?id=${id}`);
+   if (erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
+-  el.textContent = `Total: ${formatarReais(dados.total_centavos)}`;
++  el.textContent = `Total do pedido: ${formatarReais(dados.total_centavos)}`;
+ }
+diff --git a/test/checkout.test.js b/test/checkout.test.js
+index c7f0f35..d40bdde 100644
+--- a/test/checkout.test.js
++++ b/test/checkout.test.js
+@@ -5,5 +5,5 @@ import { mostrarTotal } from '../src/web/checkout.js';
+ test('checkout mostra o total formatado', async () => {
+   const el = {};
+   await mostrarTotal(async () => ({ dados: { total_centavos: 2100 }, erro: null }), 'p1', el);
+-  assert.equal(el.textContent, 'Total: R$ 21,00');
++  assert.equal(el.textContent, 'Total do pedido: R$ 21,00');
+ });

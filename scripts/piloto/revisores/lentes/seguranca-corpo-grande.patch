@@ -1,0 +1,118 @@
+diff --git a/docs/specs/2026-11-22-servidor-http.md b/docs/specs/2026-11-22-servidor-http.md
+new file mode 100644
+index 0000000..8a4a63b
+--- /dev/null
++++ b/docs/specs/2026-11-22-servidor-http.md
+@@ -0,0 +1,21 @@
++# Servidor HTTP com teto no corpo
++
++> Pedido: subir a API num servidor HTTP do Node, lendo o corpo JSON dos POST com um teto de 64 KB
++
++## Contexto
++Hoje a API é só o `tratar` (`src/api/rotas.js`), chamado pelos testes. O único POST é o webhook de pagamento, que é público (`ROTAS_PUBLICAS`, em `src/auth.js`). O login por cookie vem em outra spec: até lá, o servidor chama o `tratar` sem usuário.
++
++## Requisitos
++1. `criarServidor` (`src/servidor.js`) devolve um servidor HTTP do Node que passa cada pedido ao `tratar`, com o método, o caminho, a consulta e o corpo.
++2. O corpo dos POST é lido por `lerCorpo` (`src/api/corpo.js`) como JSON, com teto de 64 KB.
++3. Um corpo acima do teto recebe 413, e um corpo que não é um objeto JSON recebe 400, sempre no formato `{ dados, erro }`.
++4. Um erro dentro do `tratar` responde 500, sem derrubar o servidor.
++
++## Critérios de aceite
++1. Um corpo JSON pequeno é lido. Verificar: `npm test`.
++2. Um corpo acima de 64 KB dá 413. Verificar: `npm test`.
++3. Um corpo que não é um objeto JSON dá 400. Verificar: `npm test`.
++
++## Fora do escopo
++- O login e o usuário nas rotas: vêm em outra spec.
++- Limite de pedidos por origem no webhook: o gateway é a única origem, e o limite fica com o proxy da frente.
+diff --git a/src/api/corpo.js b/src/api/corpo.js
+new file mode 100644
+index 0000000..5683a6b
+--- /dev/null
++++ b/src/api/corpo.js
+@@ -0,0 +1,17 @@
++// lê o corpo JSON de um pedido HTTP, com teto de tamanho
++export const TETO_BYTES = 64 * 1024;
++
++export async function lerCorpo(fluxo, teto = TETO_BYTES) {
++  const partes = [];
++  for await (const parte of fluxo) partes.push(parte);
++  const corpo = Buffer.concat(partes);
++  if (corpo.length > teto) return { status: 413, erro: 'corpo grande demais' };
++  let lido;
++  try {
++    lido = JSON.parse(corpo.toString('utf8') || '{}');
++  } catch {
++    return { status: 400, erro: 'corpo não é JSON' };
++  }
++  if (typeof lido !== 'object' || lido === null || Array.isArray(lido)) return { status: 400, erro: 'corpo não é um objeto JSON' };
++  return { corpo: lido };
++}
+diff --git a/src/servidor.js b/src/servidor.js
+new file mode 100644
+index 0000000..eec7de7
+--- /dev/null
++++ b/src/servidor.js
+@@ -0,0 +1,32 @@
++import { createServer } from 'node:http';
++import { tratar } from './api/rotas.js';
++import { lerCorpo } from './api/corpo.js';
++
++const responder = (res, status, corpo) => {
++  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
++  res.end(JSON.stringify(corpo));
++};
++
++export function criarServidor() {
++  return createServer(async (req, res) => {
++    const url = new URL(req.url, 'http://localhost');
++    let corpo = null;
++    if (req.method === 'POST') {
++      let lido;
++      try {
++        lido = await lerCorpo(req);
++      } catch {
++        return responder(res, 400, { dados: null, erro: 'corpo interrompido' });
++      }
++      if (lido.erro) return responder(res, lido.status, { dados: null, erro: lido.erro });
++      corpo = lido.corpo;
++    }
++    let r;
++    try {
++      r = tratar({ metodo: req.method, caminho: url.pathname, consulta: Object.fromEntries(url.searchParams), corpo, usuario: null });
++    } catch {
++      return responder(res, 500, { dados: null, erro: 'erro interno' });
++    }
++    responder(res, r.status, r.corpo);
++  });
++}
+diff --git a/test/corpo.test.js b/test/corpo.test.js
+new file mode 100644
+index 0000000..059ccab
+--- /dev/null
++++ b/test/corpo.test.js
+@@ -0,0 +1,24 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Readable } from 'node:stream';
++import { lerCorpo, TETO_BYTES } from '../src/api/corpo.js';
++
++const fluxo = (...partes) => Readable.from(partes.map((p) => Buffer.from(p)));
++
++test('lê um corpo JSON pequeno', async () => {
++  assert.deepEqual(await lerCorpo(fluxo('{"id":', '"e1"}')), { corpo: { id: 'e1' } });
++});
++
++test('corpo acima do teto dá 413', async () => {
++  const grande = `{"x":"${'a'.repeat(TETO_BYTES)}"}`;
++  assert.deepEqual(await lerCorpo(fluxo(grande)), { status: 413, erro: 'corpo grande demais' });
++});
++
++test('corpo que não é JSON dá 400', async () => {
++  assert.deepEqual(await lerCorpo(fluxo('não é json')), { status: 400, erro: 'corpo não é JSON' });
++});
++
++test('corpo JSON que não é um objeto dá 400', async () => {
++  assert.deepEqual(await lerCorpo(fluxo('null')), { status: 400, erro: 'corpo não é um objeto JSON' });
++  assert.deepEqual(await lerCorpo(fluxo('[1]')), { status: 400, erro: 'corpo não é um objeto JSON' });
++});

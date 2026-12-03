@@ -1,0 +1,86 @@
+diff --git a/docs/specs/2026-12-01-relatorio-csv.md b/docs/specs/2026-12-01-relatorio-csv.md
+new file mode 100644
+index 0000000..d346998
+--- /dev/null
++++ b/docs/specs/2026-12-01-relatorio-csv.md
+@@ -0,0 +1,17 @@
++# Relatório dos pedidos em CSV
++
++> Pedido: exportar os pedidos num CSV, com o id, o total e o status de cada um
++
++## Contexto
++Os pedidos ficam no `Map` de `src/api/pedidos.js`, que ainda não tem uma função que liste todos.
++
++## Requisitos
++1. `listarPedidos()` em `src/api/pedidos.js` devolve todos os pedidos guardados.
++2. `relatorioCsv()`, num módulo novo em `src/api/`, devolve o CSV: o cabeçalho `id,total_centavos,status` e uma linha por pedido.
++
++## Critérios de aceite
++1. `listarPedidos()` devolve os pedidos criados. Verificar: `npm test`.
++2. O CSV tem o cabeçalho e uma linha por pedido, com o total em centavos. Verificar: `npm test`.
++
++## Fora do escopo
++- A rota que baixa o CSV.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..02945ee 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -22,3 +22,7 @@ export function marcarPago(id) {
+   if (p) p.status = 'pago';
+   return p;
+ }
++
++export function listarPedidos() {
++  return [...pedidos.values()];
++}
+diff --git a/src/api/relatorio.mjs b/src/api/relatorio.mjs
+new file mode 100644
+index 0000000..0f5f122
+--- /dev/null
++++ b/src/api/relatorio.mjs
+@@ -0,0 +1,8 @@
++// o relatório dos pedidos em CSV: o id, o total em centavos e o status de cada um
++import { listarPedidos } from './pedidos.js';
++
++export function relatorioCsv() {
++  const linhas = listarPedidos().map((p) => `${p.id},${p.total_centavos},${p.status}`);
++  console.log(`relatório com ${linhas.length} pedidos`);
++  return ['id,total_centavos,status', ...linhas].join('\n');
++}
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..fc4677f 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
++import { criarPedido, listarPedidos, resumoPedido } from '../src/api/pedidos.js';
+ 
+ test('total em centavos', () => {
+   const p = criarPedido({ id: 'p1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+@@ -10,3 +10,8 @@ test('total em centavos', () => {
+ test('resumo de pedido que não existe', () => {
+   assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
+ });
++
++test('lista os pedidos criados', () => {
++  criarPedido({ id: 'l1', itens: [] });
++  assert.ok(listarPedidos().some((p) => p.id === 'l1'));
++});
+diff --git a/test/relatorio.test.mjs b/test/relatorio.test.mjs
+new file mode 100644
+index 0000000..b3dd3d1
+--- /dev/null
++++ b/test/relatorio.test.mjs
+@@ -0,0 +1,10 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido } from '../src/api/pedidos.js';
++import { relatorioCsv } from '../src/api/relatorio.mjs';
++
++test('o CSV tem o cabeçalho e uma linha por pedido', () => {
++  criarPedido({ id: 'r1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
++  criarPedido({ id: 'r2', itens: [] });
++  assert.equal(relatorioCsv(), 'id,total_centavos,status\nr1,2100,aberto\nr2,0,aberto');
++});

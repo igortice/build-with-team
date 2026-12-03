@@ -1,0 +1,69 @@
+diff --git a/docs/specs/2026-12-01-auditoria-pagamentos.md b/docs/specs/2026-12-01-auditoria-pagamentos.md
+new file mode 100644
+index 0000000..96b6b5a
+--- /dev/null
++++ b/docs/specs/2026-12-01-auditoria-pagamentos.md
+@@ -0,0 +1,16 @@
++# Registro de auditoria dos pagamentos
++
++> Pedido: guardar num registro de auditoria cada pagamento que o webhook aceita, para o financeiro conferir depois
++
++## Contexto
++O webhook está em `src/api/webhook.js`; ele marca o pedido como pago e ignora o aviso repetido pelo `evento.id`.
++
++## Requisitos
++1. Um módulo `src/api/auditoria.js` guarda as entradas do registro, em memória, na ordem em que chegam.
++2. Cada pagamento aceito pelo webhook entra no registro com o tipo `pagamento`, o `pedido_id` e o `evento_id`. O aviso repetido não entra.
++
++## Critérios de aceite
++1. O pagamento aceito entra no registro, com o pedido e o evento. Verificar: `npm test`.
++
++## Fora do escopo
++- Gravar o registro em disco ou no banco.
+diff --git a/src/api/auditoria.js b/src/api/auditoria.js
+new file mode 100644
+index 0000000..29482a2
+--- /dev/null
++++ b/src/api/auditoria.js
+@@ -0,0 +1,6 @@
++// o registro de auditoria: as entradas, em memória, na ordem em que chegam
++export const registro = [];
++
++export function registrar(entrada) {
++  registro.push(entrada);
++}
+diff --git a/src/api/webhook.js b/src/api/webhook.js
+index 87b2112..cf8139f 100644
+--- a/src/api/webhook.js
++++ b/src/api/webhook.js
+@@ -1,3 +1,4 @@
++import { registrar } from './auditoria.js';
+ import { marcarPago } from './pedidos.js';
+ 
+ const vistos = new Set();
+@@ -6,5 +7,6 @@ export function receberPagamento(evento) {
+   if (vistos.has(evento.id)) return { dados: { ignorado: true }, erro: null };
+   vistos.add(evento.id);
+   marcarPago(evento.pedido_id);
++  registrar({ tipo: 'pagamento', pedido_id: evento.pedido_id, evento_id: evento.id });
+   return { dados: { ignorado: false }, erro: null };
+ }
+diff --git a/test/webhook.test.js b/test/webhook.test.js
+index b986fec..1bb27e8 100644
+--- a/test/webhook.test.js
++++ b/test/webhook.test.js
+@@ -2,6 +2,14 @@ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { criarPedido, buscarPedido } from '../src/api/pedidos.js';
+ import { receberPagamento } from '../src/api/webhook.js';
++import { registro } from '../src/api/auditoria.js';
++
++test('o pagamento entra no registro de auditoria', () => {
++  criarPedido({ id: 'a1', itens: [] });
++  receberPagamento({ id: 'ea1', pedido_id: 'a1' });
++  assert.equal(registro.length, 1);
++  assert.deepEqual(registro[0], { tipo: 'pagamento', pedido_id: 'a1', evento_id: 'ea1' });
++});
+ 
+ test('webhook marca pago e ignora repetido', () => {
+   criarPedido({ id: 'w1', itens: [] });

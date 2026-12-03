@@ -1,0 +1,1 @@
+{ "name": "pedido-facil", "type": "module", "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs", "rapido": "node scripts/rapido.mjs", "suite": "npm run lint && node --test && node --test \"integracao/*.integ.mjs\"" } }

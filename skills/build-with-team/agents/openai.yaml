@@ -1,0 +1,5 @@
+interface:
+  display_name: "Build with team"
+  short_description: "Laço spec, build e revisão em paralelo"
+policy:
+  allow_implicit_invocation: false

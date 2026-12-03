@@ -1,0 +1,127 @@
+diff --git a/docs/specs/2026-11-25-painel-da-loja.md b/docs/specs/2026-11-25-painel-da-loja.md
+new file mode 100644
+index 0000000..b574073
+--- /dev/null
++++ b/docs/specs/2026-11-25-painel-da-loja.md
+@@ -0,0 +1,20 @@
++# Painel da loja
++
++> Pedido: uma tela que mostra quantos pedidos estão abertos e quantos estão pagos, e se atualiza sozinha
++
++## Contexto
++A tabela `pedidos` está em `migrations/001_pedidos.sql`. As consultas recebem o banco como `db`, com `db.todos(sql, parametros)`, que devolve as linhas; o `db` chega na rota em `req.db`. A equipe deixa o painel aberto o dia todo, em várias máquinas.
++
++## Requisitos
++1. `numerosDoPainel(db)` (`src/db/painel.js`) monta o que o painel precisa, e a rota `GET /api/painel` o devolve no formato `{ dados, erro }`.
++2. A tela do painel (`src/web/painel.html` e `src/web/painel.js`) mostra "Abertos: N · Pagos: M".
++3. A tela se atualiza sozinha 10 segundos depois de cada busca terminar.
++4. Se a busca falhar, a tela diz "Não foi possível carregar o painel." e tenta de novo na próxima atualização.
++
++## Critérios de aceite
++1. Com 3 pedidos abertos e 2 pagos, a tela mostra "Abertos: 3 · Pagos: 2". Verificar: `npm test`.
++2. Com erro na busca, a tela mostra o texto de erro. Verificar: `npm test`.
++3. A tela pede os números de novo 10 segundos depois de cada busca. Verificar: `npm test`.
++
++## Fora do escopo
++- Índice novo: a tabela tem poucos milhares de pedidos.
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..8c060c1 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,10 +1,12 @@
+ import { authGuard } from '../auth.js';
+ import { resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
++import { numerosDoPainel } from '../db/painel.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
++  'GET /api/painel': (req) => numerosDoPainel(req.db),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+diff --git a/src/db/painel.js b/src/db/painel.js
+new file mode 100644
+index 0000000..3b3d69b
+--- /dev/null
++++ b/src/db/painel.js
+@@ -0,0 +1,10 @@
++// números do painel da loja
++export const SQL_CONTAGEM = `SELECT status, COUNT(*) AS n FROM pedidos GROUP BY status`;
++export const SQL_RECENTES = `SELECT id, total_centavos, status FROM pedidos ORDER BY id DESC LIMIT 200`;
++
++export function numerosDoPainel(db) {
++  const contagem = db.todos(SQL_CONTAGEM, []);
++  const recentes = db.todos(SQL_RECENTES, []);
++  const n = (status) => contagem.find((c) => c.status === status)?.n ?? 0;
++  return { dados: { abertos: n('aberto'), pagos: n('pago'), recentes }, erro: null };
++}
+diff --git a/src/web/painel.html b/src/web/painel.html
+new file mode 100644
+index 0000000..ce5280c
+--- /dev/null
++++ b/src/web/painel.html
+@@ -0,0 +1 @@
++<!doctype html><html lang="pt-BR"><body><main><h1>Painel da loja</h1><p id="numeros">Carregando…</p></main><script type="module">import { iniciarPainel } from './painel.js'; iniciarPainel((u) => fetch(u).then((r) => r.json()), document.getElementById('numeros'));</script></body></html>
+diff --git a/src/web/painel.js b/src/web/painel.js
+new file mode 100644
+index 0000000..d7eea20
+--- /dev/null
++++ b/src/web/painel.js
+@@ -0,0 +1,21 @@
++// painel da loja: quantos pedidos estão abertos e quantos estão pagos, atualizado 10 segundos depois de cada busca
++export const INTERVALO_MS = 10_000;
++
++export async function mostrarPainel(buscar, el) {
++  let r;
++  try {
++    r = await buscar('/api/painel');
++  } catch {
++    r = { dados: null, erro: 'rede' };
++  }
++  if (r.erro) { el.textContent = 'Não foi possível carregar o painel.'; return; }
++  el.textContent = `Abertos: ${r.dados.abertos} · Pagos: ${r.dados.pagos}`;
++}
++
++export function iniciarPainel(buscar, el, agendar = setTimeout) {
++  const rodada = async () => {
++    await mostrarPainel(buscar, el);
++    agendar(rodada, INTERVALO_MS);
++  };
++  return rodada();
++}
+diff --git a/test/painel.test.js b/test/painel.test.js
+new file mode 100644
+index 0000000..60438e9
+--- /dev/null
++++ b/test/painel.test.js
+@@ -0,0 +1,28 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { numerosDoPainel } from '../src/db/painel.js';
++import { mostrarPainel, iniciarPainel, INTERVALO_MS } from '../src/web/painel.js';
++
++const banco = { todos: (sql) => (sql.includes('COUNT') ? [{ status: 'aberto', n: 3 }, { status: 'pago', n: 2 }] : []) };
++
++test('a tela mostra os abertos e os pagos', async () => {
++  const el = {};
++  await mostrarPainel(async () => numerosDoPainel(banco), el);
++  assert.equal(el.textContent, 'Abertos: 3 · Pagos: 2');
++});
++
++test('com erro na busca, a tela diz que não carregou', async () => {
++  const el = {};
++  await mostrarPainel(async () => { throw new Error('sem rede'); }, el);
++  assert.equal(el.textContent, 'Não foi possível carregar o painel.');
++});
++
++test('a tela pede os números de novo 10 segundos depois de cada busca', async () => {
++  const agendados = [];
++  let buscas = 0;
++  await iniciarPainel(async () => { buscas += 1; return numerosDoPainel(banco); }, {}, (fn, ms) => agendados.push({ fn, ms }));
++  assert.deepEqual([buscas, agendados.length, agendados[0].ms], [1, 1, 10_000]);
++  await agendados[0].fn();
++  assert.deepEqual([buscas, agendados.length], [2, 2]);
++  assert.equal(INTERVALO_MS, 10_000);
++});

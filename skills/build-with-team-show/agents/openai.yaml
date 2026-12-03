@@ -1,0 +1,3 @@
+interface:
+  display_name: "Build with team: show"
+  short_description: "Mostra o time num HTML vivo, no navegador"

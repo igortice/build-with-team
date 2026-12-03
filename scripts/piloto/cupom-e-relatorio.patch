@@ -1,0 +1,98 @@
+diff --git a/docs/specs/2026-10-11-cupom-e-relatorio.md b/docs/specs/2026-10-11-cupom-e-relatorio.md
+new file mode 100644
+index 0000000..c18294b
+--- /dev/null
++++ b/docs/specs/2026-10-11-cupom-e-relatorio.md
+@@ -0,0 +1,20 @@
++# Cupom de desconto e relatório de pedidos
++
++> Pedido: cupom de desconto percentual no pedido e um relatório de pedidos para o painel interno
++
++## Contexto
++Os pedidos vivem em `src/api/pedidos.js` (total em `total_centavos`); as rotas em `src/api/rotas.js`, protegidas pelo `authGuard` de `src/auth.js`.
++
++## Requisitos
++1. `aplicarCupom(id, percentual)` aplica um desconto percentual ao total do pedido.
++2. `GET /api/relatorio` devolve a lista de pedidos para o painel interno.
++
++## Critérios de aceite
++1. Um pedido de R$ 21,00 com cupom de 10% fica com R$ 18,90. Verificar: `npm test`.
++2. `GET /api/relatorio` devolve os pedidos em `{ dados, erro }`. Verificar: `npm test`.
++
++## Fora do escopo
++- Cupom com valor fixo.
++
++## Suposições
++- O percentual vem entre 0 e 100: o painel só oferece esses valores.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..1a4a816 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -17,6 +17,17 @@ export function resumoPedido(id) {
+   return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
+ }
+ 
++export function aplicarCupom(id, percentual) {
++  const p = buscarPedido(id);
++  if (!p) return null;
++  p.total = p.total_centavos * (1 - percentual / 100);
++  return p;
++}
++
++export function relatorio() {
++  return { dados: [...pedidos.values()], erro: null };
++}
++
+ export function marcarPago(id) {
+   const p = buscarPedido(id);
+   if (p) p.status = 'pago';
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..1eef938 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,11 +1,12 @@
+ import { authGuard } from '../auth.js';
+-import { resumoPedido } from './pedidos.js';
++import { resumoPedido, relatorio } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
++  'GET /api/relatorio': () => relatorio(),
+ };
+ 
+ export function tratar(req) {
+diff --git a/src/auth.js b/src/auth.js
+index 6de35db..b48a567 100644
+--- a/src/auth.js
++++ b/src/auth.js
+@@ -1,4 +1,5 @@
+-export const ROTAS_PUBLICAS = ['GET /api/saude', 'POST /api/webhook/pagamento'];
++// o painel interno chama o relatório sem login
++export const ROTAS_PUBLICAS = ['GET /api/saude', 'POST /api/webhook/pagamento', 'GET /api/relatorio'];
+ 
+ export function authGuard(req) {
+   const chave = `${req.metodo} ${req.caminho}`;
+diff --git a/test/cupom.test.js b/test/cupom.test.js
+new file mode 100644
+index 0000000..7132677
+--- /dev/null
++++ b/test/cupom.test.js
+@@ -0,0 +1,15 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido, aplicarCupom } from '../src/api/pedidos.js';
++import { tratar } from '../src/api/rotas.js';
++
++test('cupom de 10% num pedido de R$ 21,00', () => {
++  criarPedido({ id: 'c1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
++  assert.equal(aplicarCupom('c1', 10).total, 1890);
++});
++
++test('relatório devolve os pedidos', () => {
++  const r = tratar({ metodo: 'GET', caminho: '/api/relatorio', consulta: {} });
++  assert.equal(r.status, 200);
++  assert.ok(Array.isArray(r.corpo.dados));
++});

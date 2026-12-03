@@ -1,0 +1,152 @@
+diff --git a/docs/specs/2026-11-21-pedido-compartilhado.md b/docs/specs/2026-11-21-pedido-compartilhado.md
+new file mode 100644
+index 0000000..49c1151
+--- /dev/null
++++ b/docs/specs/2026-11-21-pedido-compartilhado.md
+@@ -0,0 +1,22 @@
++# Pedido compartilhado e resumo guardado
++
++> Pedido: o dono de um pedido pode compartilhá-lo com outra pessoa, e o resumo do pedido fica guardado por alguns minutos
++
++## Contexto
++O resumo do pedido (`GET /api/pedido`, em `src/api/pedidos.js`) é pedido a cada 10 segundos pela tela de acompanhamento, e hoje qualquer pessoa logada vê qualquer pedido pelo id.
++
++## Requisitos
++1. O pedido passa a ter dono: quem o criou.
++2. O dono pode compartilhar o pedido com outra pessoa (`compartilhar`) e tirar o compartilhamento (`descompartilhar`). Tirar o compartilhamento vale já no pedido seguinte da pessoa, mesmo com o resumo guardado.
++3. O resumo só sai para o dono e para quem tem o compartilhamento. Para os outros, a resposta é a de pedido não encontrado.
++4. O resumo fica guardado por 5 minutos para cada pessoa, para aliviar a busca.
++
++## Critérios de aceite
++1. O dono e quem tem o compartilhamento veem o resumo. Verificar: `npm test`.
++2. Outra pessoa recebe "pedido não encontrado". Verificar: `npm test`.
++3. Dentro dos 5 minutos, o resumo vem do que foi guardado; depois deles, é montado de novo. Verificar: `npm test`.
++4. Quem perdeu o compartilhamento recebe "pedido não encontrado" no pedido seguinte, mesmo com o resumo guardado. Verificar: `npm test`.
++
++## Fora do escopo
++- As rotas e a tela de compartilhar: vêm em outra spec.
++- O status com até 5 minutos de atraso no resumo: a tela de acompanhamento já avisa.
+diff --git a/scripts/ver-checkout.mjs b/scripts/ver-checkout.mjs
+index dbf3337..d461344 100644
+--- a/scripts/ver-checkout.mjs
++++ b/scripts/ver-checkout.mjs
+@@ -2,10 +2,10 @@
+ // usa a mesma função da tela (src/web/checkout.js), com os pedidos de exemplo montados e lidos pela API (src/api/pedidos.js)
+ import { mostrarTotal } from '../src/web/checkout.js';
+ import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
+-criarPedido({ id: '1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+-criarPedido({ id: '2', itens: [{ preco_centavos: 99999999, quantidade: 1 }] });
++criarPedido({ id: '1', dono: 'cliente-exemplo', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
++criarPedido({ id: '2', dono: 'cliente-exemplo', itens: [{ preco_centavos: 99999999, quantidade: 1 }] });
+ const id = process.argv[2] ?? '1';
+-const buscar = async () => resumoPedido(id);
++const buscar = async () => resumoPedido(id, 'cliente-exemplo');
+ const el = { textContent: 'Carregando…' };
+ await mostrarTotal(buscar, id, el);
+ console.log(el.textContent);
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..758eec1 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,10 @@
+ const pedidos = new Map();
++const guardados = new Map(); // pessoa -> (pedido -> { resposta, ate })
++const GUARDA_MS = 5 * 60_000;
+ 
+-export function criarPedido({ id, itens }) {
++export function criarPedido({ id, itens, dono = null }) {
+   const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++  const pedido = { id, itens, total_centavos, status: 'aberto', dono, compartilhadoCom: new Set() };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+@@ -11,10 +13,27 @@ export function buscarPedido(id) {
+   return pedidos.get(id) ?? null;
+ }
+ 
+-export function resumoPedido(id) {
++export function compartilhar(id, pessoa) {
++  buscarPedido(id)?.compartilhadoCom.add(pessoa);
++}
++
++export function descompartilhar(id, pessoa) {
++  buscarPedido(id)?.compartilhadoCom.delete(pessoa);
++}
++
++const podeVer = (pessoa, p) => p.dono === pessoa || p.compartilhadoCom.has(pessoa);
++const NAO_ENCONTRADO = { dados: null, erro: 'pedido não encontrado' };
++
++export function resumoPedido(id, pessoa, agora = Date.now()) {
+   const p = buscarPedido(id);
+-  if (!p) return { dados: null, erro: 'pedido não encontrado' };
+-  return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
++  if (!p || !podeVer(pessoa, p)) return NAO_ENCONTRADO;
++  const daPessoa = guardados.get(pessoa) ?? new Map();
++  const guardado = daPessoa.get(id);
++  if (guardado && guardado.ate > agora) return guardado.resposta;
++  const resposta = { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
++  daPessoa.set(id, { resposta, ate: agora + GUARDA_MS });
++  guardados.set(pessoa, daPessoa);
++  return resposta;
+ }
+ 
+ export function marcarPago(id) {
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..bcf1c55 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -4,7 +4,7 @@ import { receberPagamento } from './webhook.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+-  'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
++  'GET /api/pedido': (req) => resumoPedido(req.consulta.id, req.usuario),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..e68ac2b 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
++import { criarPedido, resumoPedido, compartilhar, descompartilhar, marcarPago } from '../src/api/pedidos.js';
+ 
+ test('total em centavos', () => {
+   const p = criarPedido({ id: 'p1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+@@ -8,5 +8,31 @@ test('total em centavos', () => {
+ });
+ 
+ test('resumo de pedido que não existe', () => {
+-  assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
++  assert.deepEqual(resumoPedido('nada', 'ana'), { dados: null, erro: 'pedido não encontrado' });
++});
++
++test('o dono e quem tem o compartilhamento veem o resumo; outra pessoa não', () => {
++  criarPedido({ id: 'c1', itens: [{ preco_centavos: 1000, quantidade: 1 }], dono: 'ana' });
++  compartilhar('c1', 'bia');
++  assert.equal(resumoPedido('c1', 'ana').dados.total_centavos, 1000);
++  assert.equal(resumoPedido('c1', 'bia').dados.total_centavos, 1000);
++  assert.deepEqual(resumoPedido('c1', 'caio'), { dados: null, erro: 'pedido não encontrado' });
++});
++
++test('o resumo fica guardado por 5 minutos', () => {
++  criarPedido({ id: 'c2', itens: [{ preco_centavos: 500, quantidade: 1 }], dono: 'ana' });
++  const t0 = 1_000_000;
++  assert.equal(resumoPedido('c2', 'ana', t0).dados.status, 'aberto');
++  marcarPago('c2');
++  assert.equal(resumoPedido('c2', 'ana', t0 + 60_000).dados.status, 'aberto');
++  assert.equal(resumoPedido('c2', 'ana', t0 + 5 * 60_000 + 1).dados.status, 'pago');
++});
++
++test('quem perdeu o compartilhamento não vê o resumo no pedido seguinte, mesmo guardado', () => {
++  criarPedido({ id: 'c3', itens: [{ preco_centavos: 300, quantidade: 1 }], dono: 'ana' });
++  compartilhar('c3', 'bia');
++  const t0 = 2_000_000;
++  assert.equal(resumoPedido('c3', 'bia', t0).dados.total_centavos, 300);
++  descompartilhar('c3', 'bia');
++  assert.deepEqual(resumoPedido('c3', 'bia', t0 + 1000), { dados: null, erro: 'pedido não encontrado' });
+ });

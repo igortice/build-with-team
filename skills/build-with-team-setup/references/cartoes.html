@@ -1,0 +1,58 @@
+<!--
+Molde dos cartões do time, para o widget visual do Claude desktop (show_widget). Vai logo abaixo do fluxo.
+Apague este comentário antes de desenhar. Troque cada {{...}} pelo conteúdo de .agents/team/ (ou do rascunho, antes de gravar).
+- Um .c por agent, nas cores do team.html: class "c w" para o spec-writer (roxo), "c r" para os revisores e o aceite (teal) e "c l" para as lentes (rosa, com borda tracejada).
+- O cartão do aceite vai só no time que tem aceite, sempre por último. Proposto, sem resposta ainda, leva "?" no nome, como uma lente.
+- A frente do cartão é para uma pessoa entender o agent, em palavras do negócio: sem caminhos, nomes de arquivo, de função ou de teste, e sem globs.
+  - {{O_QUE_FAZ}}: a frase de "Em poucas palavras", do arquivo do papel. É o papel em uma frase simples, como "Escreve a spec: o que muda, o que fica de fora e como provar que funcionou.";
+  - {{CUIDA_DE}}: os itens de "Em poucas palavras", do arquivo do papel. São de 2 a 4 itens curtos, como "pergunta antes de mexer na base de conhecimento";
+  - {{ENTRA_QUANDO}} (só lente): o `quando` em palavras, como "a mudança mexe no chat ou no admin";
+  - {{COMO_USA}} (só aceite): um item por linha do `como`: como liga o app, onde abre, a conta de teste, como desliga e qual tela usa (o servidor de navegador e as ferramentas dele).
+- O técnico fica no bloco recolhido "Regras e evidências": no rascunho final, TODAS as regras com a evidência e as skills (com "(usa rede)" na que usa). Numa lente, também o checklist.
+- A frente termina com a linha "Skills: <nomes>" (ou "Skills: nenhuma"), porque é sobre ela que o usuário pede mudanças. Uma skill que usa rede leva "(usa rede)" ao lado do nome. No update e na retro, marque o que entra ou muda com "novo" no nome, e o que sai com "sai".
+- {{MODELOS_POR_FERRAMENTA}} tem o formato "Claude sonnet/high · Codex gpt-6-luna/xhigh". Fica só a ferramenta que o time usa.
+- O texto explicativo fica fora do widget.
+- Nos passos guiados do builder, validar, "sempre parar", base e allowlist, mostre só o grupo "Builder, validação e limites", antes da pergunta e já com as escolhas anteriores:
+  - nesses passos, cada cartão do grupo usa só a cor do seu estado, e o do builder não leva "w";
+  - escolha atual: classe "sel" (amarelo) e, logo abaixo do título, o selo <div class="tag">Escolha N de M · agora</div>;
+  - já escolhido: classe "ok" (verde), o selo <div class="tag feito">✓ escolhido</div> e o valor;
+  - ainda vem: classe "pend" (neutro e apagado) e o texto "a escolher (escolha N)".
+- No rascunho final, o grupo "Builder, validação e limites" segue o mesmo padrão: os 4 cartões em "ok" (verde) com o selo "✓ escolhido". No update e na retro, o cartão que muda leva o selo <div class="tag">novo</div>, e os outros ficam em "ok", sem selo.
+-->
+<style>
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.c{border-radius:var(--radius);padding:10px 12px;border:0.5px solid var(--border);background:var(--surface-1);overflow-wrap:anywhere}
+.c .k{font-size:12px;font-weight:500;margin:8px 0 2px}
+.c details{margin-top:8px;font-size:12px;color:var(--text-secondary)}.c summary{cursor:pointer}
+.c h3{margin:0;font-size:14px;font-weight:500}
+.c .m{font-size:12px;color:var(--text-secondary);margin:2px 0 6px}
+.c p{font-size:12px;line-height:1.5;margin:0 0 6px}
+.c ul{margin:0;padding-left:16px;font-size:12px;line-height:1.5;color:var(--text-secondary)}
+.w{--cf:#EEEDFE;--cb:#534AB7;--ct:#3C3489}.r{--cf:#E1F5EE;--cb:#0F6E56;--ct:#085041}.l{--cf:#FBEAF0;--cb:#993556;--ct:#72243E;border-style:dashed}
+[data-mode="dark"] .w{--cf:#3C3489;--cb:#AFA9EC;--ct:#CECBF6}[data-mode="dark"] .r{--cf:#085041;--cb:#5DCAA5;--ct:#9FE1CB}[data-mode="dark"] .l{--cf:#72243E;--cb:#ED93B1;--ct:#F4C0D1}
+@media (prefers-color-scheme:dark){:root:not([data-mode]) .w{--cf:#3C3489;--cb:#AFA9EC;--ct:#CECBF6}:root:not([data-mode]) .r{--cf:#085041;--cb:#5DCAA5;--ct:#9FE1CB}:root:not([data-mode]) .l{--cf:#72243E;--cb:#ED93B1;--ct:#F4C0D1}}
+.w,.r,.l{background:var(--cf);border-color:var(--cb)}:is(.w,.r,.l) :is(h3,p){color:var(--ct)}
+.sel{border:2px solid var(--border-warning);background:var(--bg-warning)}.sel h3,.sel p{color:var(--text-warning)}
+.ok{border-color:var(--border-success);background:var(--bg-success)}.ok h3,.ok p{color:var(--text-success)}
+.tag{display:inline-block;font-size:11px;font-weight:500;padding:1px 8px;margin:4px 0 6px;border-radius:999px;border:0.5px solid var(--border-warning);color:var(--text-warning)}
+.tag.feito{border-color:var(--border-success);color:var(--text-success)}
+.pend{opacity:.55}
+.lbl{font-size:13px;font-weight:500;color:var(--text-secondary);margin:14px 0 8px}
+</style>
+<h2 class="sr-only">Agents do time do build-with-team em {{PROJETO}}: o que cada um faz e do que cuida neste projeto, e a validação e os limites.</h2>
+<div class="lbl" style="margin-top:4px">Agents</div>
+<div class="g">
+<div class="c w"><h3>Spec-writer</h3><div class="m">{{MODELOS_POR_FERRAMENTA}}</div><p>{{O_QUE_FAZ}}</p><div class="k">Neste projeto, cuida de</div><ul><li>{{CUIDA_DE}}</li></ul><div class="m">Skills: {{SKILLS_NOMES}}</div><details><summary>Regras e evidências ({{N}})</summary><ul><li>{{REGRA_COM_EVIDENCIA}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c r"><h3>Revisor de código</h3><div class="m">{{MODELOS_POR_FERRAMENTA}}</div><p>{{O_QUE_FAZ}}</p><div class="k">Neste projeto, cuida de</div><ul><li>{{CUIDA_DE}}</li></ul><div class="m">Skills: {{SKILLS_NOMES}}</div><details><summary>Regras e evidências ({{N}})</summary><ul><li>{{REGRA_COM_EVIDENCIA}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c r"><h3>Revisor de testes</h3><div class="m">{{MODELOS_POR_FERRAMENTA}}</div><p>{{O_QUE_FAZ}}</p><div class="k">Neste projeto, cuida de</div><ul><li>{{CUIDA_DE}}</li></ul><div class="m">Skills: {{SKILLS_NOMES}}</div><details><summary>Regras e evidências ({{N}})</summary><ul><li>{{REGRA_COM_EVIDENCIA}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c l"><h3>Lente {{NOME}}</h3><div class="m">{{MODELOS_POR_FERRAMENTA}} · entra quando {{ENTRA_QUANDO}}</div><p>{{O_QUE_FAZ}}</p><div class="k">Neste projeto, cuida de</div><ul><li>{{CUIDA_DE}}</li></ul><div class="m">Skills: {{SKILLS_NOMES}}</div><details><summary>Regras e evidências ({{N}})</summary><ul><li>{{REGRA_COM_EVIDENCIA}}</li><li>checa: {{ITEM_DO_CHECKLIST}}</li><li>skills: {{SKILLS}}</li><li>mcp: {{MCP}}</li><li>quando: {{QUANDO}}</li></ul></details></div>
+<!-- só no time que tem aceite -->
+<div class="c r"><h3>Aceite</h3><div class="m">{{MODELOS_POR_FERRAMENTA}}</div><p>{{O_QUE_FAZ}}</p><div class="k">Como usa o app</div><ul><li>{{COMO_USA}}</li></ul><div class="k">Neste projeto, cuida de</div><ul><li>{{CUIDA_DE}}</li></ul><div class="m">Skills: {{SKILLS_NOMES}}</div><details><summary>Regras e evidências ({{N}})</summary><ul><li>{{REGRA_COM_EVIDENCIA}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+</div>
+<div class="lbl">Builder, validação e limites</div>
+<div class="g">
+<div class="c ok"><h3>Builder (a sessão)</h3>{{SELO}}<div class="m">{{MODELO_BUILDER_POR_FERRAMENTA}}{{SE_EXIGIDO: " · exigido"}}</div><p>Implementa a spec aprovada e nunca aprova o próprio código.</p></div>
+<div class="c ok"><h3>Validar</h3>{{SELO}}{{SE_VALIDAR_FINAL: <div class="k">a cada rodada</div>}}<ul><li>{{COMANDO}}</li></ul>{{SE_VALIDAR_FINAL: <div class="k">no fim, uma vez</div><ul><li>{{COMANDO_FINAL}}</li></ul>}}</div>
+<div class="c ok"><h3>Sempre parar e perguntar</h3>{{SELO}}<ul><li>{{ITEM}}</li></ul></div>
+<div class="c ok"><h3>Base e permissões</h3>{{SELO}}<ul><li>base: {{BASE}}</li><li>allowlist: {{SIM_OU_NAO}}</li></ul></div>
+</div>

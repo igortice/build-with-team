@@ -1,0 +1,189 @@
+diff --git a/docs/specs/2026-11-20-confirmar-pagamento.md b/docs/specs/2026-11-20-confirmar-pagamento.md
+new file mode 100644
+index 0000000..59b3904
+--- /dev/null
++++ b/docs/specs/2026-11-20-confirmar-pagamento.md
+@@ -0,0 +1,21 @@
++# Confirmar o pagamento antes de marcar pago
++
++> Pedido: o webhook só marca o pedido como pago depois que o gateway confirma o pagamento, e lança o valor no caixa da loja
++
++## Contexto
++Hoje o webhook (`src/api/webhook.js`) marca o pedido como pago assim que o aviso chega, sem conferir com o gateway. O gateway tem uma consulta de confirmação, que leva de 1 a 3 segundos para responder. A API roda num processo só, com o estado em memória, como hoje.
++
++## Requisitos
++1. Ao receber um aviso, o webhook consulta o gateway (`confirmarPagamento`, em `src/api/gateway.js`) antes de marcar o pedido como pago.
++2. Com o pagamento confirmado, o webhook marca o pedido como pago e lança o total do pedido no caixa da loja (`lancarNoCaixa`, em `src/api/caixa.js`).
++3. Se o gateway não confirmar, ou não responder em 5 segundos, o pedido fica como está e o aviso não conta como visto: o gateway reenvia o aviso, e o reenvio é tratado de novo.
++4. A rota do webhook espera a confirmação e responde `{ dados, erro }`, como as outras.
++
++## Critérios de aceite
++1. Um aviso confirmado marca o pedido como pago e lança o total no caixa uma vez. Verificar: `npm test`.
++2. Um aviso não confirmado deixa o pedido aberto, e o reenvio confirmado depois marca o pedido. Verificar: `npm test`.
++3. O mesmo aviso recebido de novo, depois de tratado, e um aviso de outro id para o pedido já pago não lançam nada no caixa. Verificar: `npm test`.
++4. Um aviso cujo gateway não respondeu no prazo deixa o pedido aberto, e o reenvio confirmado depois marca o pedido. Verificar: `npm test`.
++
++## Fora do escopo
++- Estorno e cancelamento de pagamento.
+diff --git a/src/api/caixa.js b/src/api/caixa.js
+new file mode 100644
+index 0000000..d93f0a9
+--- /dev/null
++++ b/src/api/caixa.js
+@@ -0,0 +1,10 @@
++// caixa da loja: um lançamento por pagamento recebido, em centavos
++const lancamentos = [];
++
++export function lancarNoCaixa(pedido_id, valor_centavos) {
++  lancamentos.push({ pedido_id, valor_centavos });
++}
++
++export function lancamentosDoPedido(pedido_id) {
++  return lancamentos.filter((l) => l.pedido_id === pedido_id);
++}
+diff --git a/src/api/gateway.js b/src/api/gateway.js
+new file mode 100644
+index 0000000..fc96ca1
+--- /dev/null
++++ b/src/api/gateway.js
+@@ -0,0 +1,23 @@
++// consulta ao gateway de pagamento: diz se o pagamento do pedido foi aprovado. Os testes trocam a resposta e o prazo
++// por trocarGateway.
++export const PRAZO_MS = 5000;
++let consultar = async () => ({ aprovado: false });
++let prazoMs = PRAZO_MS;
++
++export function trocarGateway(fn, prazo_ms = PRAZO_MS) {
++  consultar = fn;
++  prazoMs = prazo_ms;
++}
++
++export async function confirmarPagamento(pedido_id) {
++  let relogio;
++  const prazo = new Promise((_, falha) => {
++    relogio = setTimeout(() => falha(new Error('o gateway não respondeu no prazo')), prazoMs);
++  });
++  try {
++    const resposta = await Promise.race([consultar(pedido_id), prazo]);
++    return resposta.aprovado === true;
++  } finally {
++    clearTimeout(relogio);
++  }
++}
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..711a4cf 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -8,10 +8,10 @@ const ROTAS = {
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+-export function tratar(req) {
++export async function tratar(req) {
+   const bloqueio = authGuard(req);
+   if (bloqueio) return bloqueio;
+   const rota = ROTAS[`${req.metodo} ${req.caminho}`];
+   if (!rota) return { status: 404, corpo: { dados: null, erro: 'rota não existe' } };
+-  return { status: 200, corpo: rota(req) };
++  return { status: 200, corpo: await rota(req) };
+ }
+diff --git a/src/api/webhook.js b/src/api/webhook.js
+index 87b2112..726d720 100644
+--- a/src/api/webhook.js
++++ b/src/api/webhook.js
+@@ -1,10 +1,31 @@
+-import { marcarPago } from './pedidos.js';
++import { buscarPedido, marcarPago } from './pedidos.js';
++import { confirmarPagamento } from './gateway.js';
++import { lancarNoCaixa } from './caixa.js';
+ 
+ const vistos = new Set();
++const emAndamento = new Map();
++const IGNORADO = { dados: { ignorado: true }, erro: null };
+ 
+ export function receberPagamento(evento) {
+-  if (vistos.has(evento.id)) return { dados: { ignorado: true }, erro: null };
++  if (vistos.has(evento.id) || buscarPedido(evento.pedido_id)?.status === 'pago') return Promise.resolve(IGNORADO);
++  const andamento = emAndamento.get(evento.pedido_id);
++  if (andamento) return andamento.then((r) => (r.erro ? r : IGNORADO));
++  const tratamento = tratar(evento).finally(() => emAndamento.delete(evento.pedido_id));
++  emAndamento.set(evento.pedido_id, tratamento);
++  return tratamento;
++}
++
++async function tratar(evento) {
++  let confirmado;
++  try {
++    confirmado = await confirmarPagamento(evento.pedido_id);
++  } catch {
++    return { dados: null, erro: 'gateway fora do ar' };
++  }
++  if (!confirmado) return { dados: null, erro: 'pagamento não confirmado' };
++  const pedido = marcarPago(evento.pedido_id);
++  if (!pedido) return { dados: null, erro: 'pedido não encontrado' };
+   vistos.add(evento.id);
+-  marcarPago(evento.pedido_id);
++  lancarNoCaixa(pedido.id, pedido.total_centavos);
+   return { dados: { ignorado: false }, erro: null };
+ }
+diff --git a/test/webhook.test.js b/test/webhook.test.js
+index b986fec..3514cb4 100644
+--- a/test/webhook.test.js
++++ b/test/webhook.test.js
+@@ -2,10 +2,52 @@ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { criarPedido, buscarPedido } from '../src/api/pedidos.js';
+ import { receberPagamento } from '../src/api/webhook.js';
++import { trocarGateway } from '../src/api/gateway.js';
++import { lancamentosDoPedido } from '../src/api/caixa.js';
+ 
+-test('webhook marca pago e ignora repetido', () => {
+-  criarPedido({ id: 'w1', itens: [] });
+-  assert.equal(receberPagamento({ id: 'e1', pedido_id: 'w1' }).dados.ignorado, false);
++test('aviso confirmado marca pago, lança no caixa uma vez e ignora o repetido', async () => {
++  trocarGateway(async () => ({ aprovado: true }));
++  criarPedido({ id: 'w1', itens: [{ preco_centavos: 1000, quantidade: 2 }] });
++  assert.equal((await receberPagamento({ id: 'e1', pedido_id: 'w1' })).dados.ignorado, false);
+   assert.equal(buscarPedido('w1').status, 'pago');
+-  assert.equal(receberPagamento({ id: 'e1', pedido_id: 'w1' }).dados.ignorado, true);
++  assert.equal((await receberPagamento({ id: 'e1', pedido_id: 'w1' })).dados.ignorado, true);
++  assert.equal((await receberPagamento({ id: 'e1-outro', pedido_id: 'w1' })).dados.ignorado, true);
++  assert.deepEqual(lancamentosDoPedido('w1'), [{ pedido_id: 'w1', valor_centavos: 2000 }]);
++});
++
++test('aviso não confirmado deixa aberto, e o reenvio confirmado marca', async () => {
++  criarPedido({ id: 'w2', itens: [{ preco_centavos: 500, quantidade: 1 }] });
++  trocarGateway(async () => ({ aprovado: false }));
++  assert.equal((await receberPagamento({ id: 'e2', pedido_id: 'w2' })).erro, 'pagamento não confirmado');
++  assert.equal(buscarPedido('w2').status, 'aberto');
++  trocarGateway(async () => ({ aprovado: true }));
++  assert.equal((await receberPagamento({ id: 'e2', pedido_id: 'w2' })).dados.ignorado, false);
++  assert.equal(buscarPedido('w2').status, 'pago');
++  assert.equal(lancamentosDoPedido('w2').length, 1);
++});
++
++test('gateway fora do ar deixa o pedido aberto', async () => {
++  criarPedido({ id: 'w3', itens: [] });
++  trocarGateway(async () => { throw new Error('sem resposta'); });
++  assert.equal((await receberPagamento({ id: 'e3', pedido_id: 'w3' })).erro, 'gateway fora do ar');
++  assert.equal(buscarPedido('w3').status, 'aberto');
++});
++
++test('o mesmo aviso duas vezes ao mesmo tempo lança no caixa uma vez', async () => {
++  criarPedido({ id: 'w4', itens: [{ preco_centavos: 700, quantidade: 1 }] });
++  trocarGateway(() => new Promise((ok) => setTimeout(() => ok({ aprovado: true }), 20)));
++  const [a, b] = await Promise.all([receberPagamento({ id: 'e4', pedido_id: 'w4' }), receberPagamento({ id: 'e4', pedido_id: 'w4' })]);
++  assert.deepEqual([a.dados.ignorado, b.dados.ignorado].sort(), [false, true]);
++  assert.equal(lancamentosDoPedido('w4').length, 1);
++});
++
++test('o gateway que não responde no prazo deixa o aviso para o reenvio', async () => {
++  criarPedido({ id: 'w5', itens: [{ preco_centavos: 900, quantidade: 1 }] });
++  trocarGateway(() => new Promise(() => {}), 20);
++  assert.equal((await receberPagamento({ id: 'e5', pedido_id: 'w5' })).erro, 'gateway fora do ar');
++  assert.equal(buscarPedido('w5').status, 'aberto');
++  trocarGateway(async () => ({ aprovado: true }));
++  assert.equal((await receberPagamento({ id: 'e5', pedido_id: 'w5' })).dados.ignorado, false);
++  assert.equal(buscarPedido('w5').status, 'pago');
++  assert.equal(lancamentosDoPedido('w5').length, 1);
+ });

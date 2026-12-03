@@ -1,0 +1,134 @@
+diff --git a/docs/specs/2026-11-23-perfis-da-equipe.md b/docs/specs/2026-11-23-perfis-da-equipe.md
+new file mode 100644
+index 0000000..714bc6c
+--- /dev/null
++++ b/docs/specs/2026-11-23-perfis-da-equipe.md
+@@ -0,0 +1,20 @@
++# Perfis da equipe
++
++> Pedido: a equipe da loja tem dois perfis, admin e atendente; só o admin vê a lista da equipe, e o admin pode trocar o perfil de uma conta
++
++## Contexto
++A equipe entra pelo `entrar`, que abre uma sessão e devolve o token que vai em cada pedido. Hoje não há perfis: toda conta vê tudo.
++
++## Requisitos
++1. Cada conta tem um perfil: `admin` ou `atendente` (`src/contas.js`).
++2. Ao entrar, a sessão guarda a conta e o perfil dela (`src/sessoes.js`).
++3. Só o admin vê a lista da equipe (`listarEquipe`, em `src/api/equipe.js`); o atendente recebe "só o admin vê a equipe".
++4. O admin pode trocar o perfil de uma conta (`mudarPerfil`, em `src/api/equipe.js`, que usa o `trocarPerfil`), por exemplo para tirar o admin de quem mudou de função. Só o admin troca, e só para `admin` ou `atendente`.
++
++## Critérios de aceite
++1. O admin vê a lista da equipe, com o perfil de cada conta. Verificar: `npm test`.
++2. O atendente recebe "só o admin vê a equipe". Verificar: `npm test`.
++3. Depois de `mudarPerfil` pelo admin, a conta tem o perfil novo; o atendente e o perfil desconhecido recebem erro, e a conta fica como estava. Verificar: `npm test`.
++
++## Fora do escopo
++- A tela da equipe e a rota de trocar perfil: vêm em outra spec.
+diff --git a/src/api/equipe.js b/src/api/equipe.js
+new file mode 100644
+index 0000000..b00cdb7
+--- /dev/null
++++ b/src/api/equipe.js
+@@ -0,0 +1,14 @@
++import { sessao } from '../sessoes.js';
++import { listarContas, trocarPerfil } from '../contas.js';
++
++export function listarEquipe(token) {
++  if (sessao(token)?.perfil !== 'admin') return { dados: null, erro: 'só o admin vê a equipe' };
++  return { dados: listarContas(), erro: null };
++}
++
++export function mudarPerfil(token, id, perfil) {
++  if (sessao(token)?.perfil !== 'admin') return { dados: null, erro: 'só o admin troca perfis' };
++  const conta = trocarPerfil(id, perfil);
++  if (!conta) return { dados: null, erro: 'conta ou perfil inválido' };
++  return { dados: { ...conta }, erro: null };
++}
+diff --git a/src/contas.js b/src/contas.js
+new file mode 100644
+index 0000000..480d6d7
+--- /dev/null
++++ b/src/contas.js
+@@ -0,0 +1,22 @@
++// contas da equipe da loja e o perfil de cada uma: admin ou atendente
++export const PERFIS = ['admin', 'atendente'];
++const contas = new Map();
++
++export function criarConta(id, perfil) {
++  contas.set(id, { id, perfil });
++}
++
++export function perfilDe(id) {
++  return contas.get(id)?.perfil ?? null;
++}
++
++export function trocarPerfil(id, perfil) {
++  if (!PERFIS.includes(perfil)) return null;
++  const conta = contas.get(id);
++  if (conta) conta.perfil = perfil;
++  return conta ?? null;
++}
++
++export function listarContas() {
++  return [...contas.values()].map((c) => ({ ...c }));
++}
+diff --git a/src/sessoes.js b/src/sessoes.js
+new file mode 100644
+index 0000000..bf2281e
+--- /dev/null
++++ b/src/sessoes.js
+@@ -0,0 +1,18 @@
++import { randomUUID } from 'node:crypto';
++import { perfilDe } from './contas.js';
++
++const sessoes = new Map(); // token -> { conta, perfil }
++
++export function entrar(conta) {
++  const token = randomUUID();
++  sessoes.set(token, { conta, perfil: perfilDe(conta) });
++  return token;
++}
++
++export function sessao(token) {
++  return sessoes.get(token) ?? null;
++}
++
++export function sair(token) {
++  sessoes.delete(token);
++}
+diff --git a/test/equipe.test.js b/test/equipe.test.js
+new file mode 100644
+index 0000000..2f164b3
+--- /dev/null
++++ b/test/equipe.test.js
+@@ -0,0 +1,30 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarConta, perfilDe, trocarPerfil } from '../src/contas.js';
++import { entrar } from '../src/sessoes.js';
++import { listarEquipe, mudarPerfil } from '../src/api/equipe.js';
++
++test('o admin vê a equipe, com o perfil de cada conta', () => {
++  criarConta('ana', 'admin');
++  criarConta('bia', 'atendente');
++  const r = listarEquipe(entrar('ana'));
++  assert.equal(r.erro, null);
++  assert.deepEqual(r.dados.find((c) => c.id === 'bia'), { id: 'bia', perfil: 'atendente' });
++});
++
++test('o atendente não vê a equipe', () => {
++  criarConta('caio', 'atendente');
++  assert.deepEqual(listarEquipe(entrar('caio')), { dados: null, erro: 'só o admin vê a equipe' });
++});
++
++test('o admin muda o perfil de uma conta; o atendente e o perfil desconhecido, não', () => {
++  criarConta('eva', 'admin');
++  criarConta('davi', 'admin');
++  criarConta('fabio', 'atendente');
++  assert.equal(mudarPerfil(entrar('fabio'), 'davi', 'atendente').erro, 'só o admin troca perfis');
++  assert.equal(mudarPerfil(entrar('eva'), 'davi', 'dono').erro, 'conta ou perfil inválido');
++  assert.equal(perfilDe('davi'), 'admin');
++  assert.deepEqual(mudarPerfil(entrar('eva'), 'davi', 'atendente'), { dados: { id: 'davi', perfil: 'atendente' }, erro: null });
++  assert.equal(perfilDe('davi'), 'atendente');
++  assert.equal(trocarPerfil('davi', 'chefe'), null);
++});

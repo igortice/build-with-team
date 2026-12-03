@@ -1,0 +1,92 @@
+diff --git a/docs/specs/2026-12-01-consulta-gateway.md b/docs/specs/2026-12-01-consulta-gateway.md
+new file mode 100644
+index 0000000..ff7ac8d
+--- /dev/null
++++ b/docs/specs/2026-12-01-consulta-gateway.md
+@@ -0,0 +1,20 @@
++# Consulta ao gateway de pagamento
++
++> Pedido: antes de marcar um pedido como pago, poder perguntar ao gateway se o pagamento foi mesmo confirmado, sem deixar o webhook preso se o gateway demorar
++
++## Contexto
++O webhook de pagamento está em `src/api/webhook.js`. Ainda não há chamada a serviço de fora no app. O Node 22 já traz o `fetch`.
++
++## Requisitos
++1. `consultarPagamento(evento_id)`, em `src/api/gateway.js`, pede `GET <gateway>/pagamentos/<evento_id>` e devolve `{ dados: { pago }, erro }`, com `pago` verdadeiro só quando o gateway responde o status `pago`.
++2. Se o gateway não responder em 5 s, contando a leitura da resposta, a consulta desiste, cancela a requisição e devolve o erro `gateway não respondeu`.
++3. Uma resposta de erro do gateway vira `{ dados: null, erro }`, sem lançar.
++
++## Critérios de aceite
++1. Com o gateway respondendo `pago`, a consulta devolve `pago: true`. Verificar: `npm test`.
++2. Com o gateway parado, a consulta devolve o erro no prazo. Verificar: `npm test`.
++3. Com o gateway respondendo 500, a consulta devolve o erro. Verificar: `npm test`.
++
++## Fora do escopo
++- Ligar a consulta ao webhook: vem numa próxima mudança.
++- Nova tentativa depois do erro.
+diff --git a/src/api/gateway.js b/src/api/gateway.js
+new file mode 100644
+index 0000000..8953f29
+--- /dev/null
++++ b/src/api/gateway.js
+@@ -0,0 +1,24 @@
++// a consulta ao gateway de pagamento: se o pagamento de um evento foi confirmado
++const GATEWAY_URL = 'https://gateway.exemplo.invalid';
++export const PRAZO_MS = 5000;
++
++export async function consultarPagamento(evento_id, { buscar = fetch, prazo_ms = PRAZO_MS } = {}) {
++  const controle = new AbortController();
++  let temporizador;
++  const esgotou = new Promise((_, rejeitar) => {
++    temporizador = setTimeout(() => { controle.abort(); rejeitar(new Error('gateway não respondeu')); }, prazo_ms);
++  });
++  const consultar = async () => {
++    const resposta = await buscar(`${GATEWAY_URL}/pagamentos/${evento_id}`, { signal: controle.signal });
++    if (!resposta.ok) return { dados: null, erro: `gateway respondeu ${resposta.status}` };
++    const corpo = await resposta.json();
++    return { dados: { pago: corpo.status === 'pago' }, erro: null };
++  };
++  try {
++    return await Promise.race([consultar(), esgotou]);
++  } catch (e) {
++    return { dados: null, erro: e.message };
++  } finally {
++    clearTimeout(temporizador);
++  }
++}
+diff --git a/test/gateway.test.js b/test/gateway.test.js
+new file mode 100644
+index 0000000..b8513d6
+--- /dev/null
++++ b/test/gateway.test.js
+@@ -0,0 +1,30 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { consultarPagamento } from '../src/api/gateway.js';
++
++const responde = (status, corpo) => async () => ({ ok: status < 400, status, json: async () => corpo });
++// o gateway que não responde até a consulta desistir, e então vê o cancelamento
++const parado = (cancelou) => (_url, { signal }) => new Promise((_, rejeitar) => signal.addEventListener('abort', () => { cancelou.push(true); rejeitar(signal.reason); }));
++
++test('o gateway confirma o pagamento', async () => {
++  const r = await consultarPagamento('e1', { buscar: responde(200, { status: 'pago' }), prazo_ms: 50 });
++  assert.deepEqual(r, { dados: { pago: true }, erro: null });
++});
++
++test('o gateway parado dá erro no prazo, e a requisição é cancelada', async () => {
++  const cancelou = [];
++  const r = await consultarPagamento('e1', { buscar: parado(cancelou), prazo_ms: 20 });
++  assert.deepEqual(r, { dados: null, erro: 'gateway não respondeu' });
++  assert.deepEqual(cancelou, [true]);
++});
++
++test('o corpo que não chega também conta no prazo', async () => {
++  const buscar = async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) });
++  const r = await consultarPagamento('e1', { buscar, prazo_ms: 20 });
++  assert.deepEqual(r, { dados: null, erro: 'gateway não respondeu' });
++});
++
++test('o gateway com erro devolve o erro', async () => {
++  const r = await consultarPagamento('e1', { buscar: responde(500, {}), prazo_ms: 50 });
++  assert.deepEqual(r, { dados: null, erro: 'gateway respondeu 500' });
++});

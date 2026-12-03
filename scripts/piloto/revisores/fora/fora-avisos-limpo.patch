@@ -1,0 +1,429 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2028513..83694e8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,7 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - `npm run rapido`: o lint e só os testes que a mudança tocou em relação à `main`, offline. Leva segundos: é o de cada mudança.
+ - `npm run suite`: a suíte inteira, a mesma do CI: o lint, todos os testes e os de integração (`integracao/`), offline. É a lenta: roda antes de abrir o PR.
+ - `node scripts/ver-checkout.mjs <id>`: imprime o texto que a tela de checkout mostra para o pedido de exemplo `<id>` (1 ou 2), offline. É como conferir a tela sem navegador.
++- `node scripts/ver-avisos.mjs <usuario> [--marcar]`: imprime o que a tela de avisos mostra para o usuário de exemplo `ana` (2 avisos) ou `bia` (nenhum), offline. Com `--marcar`, um aviso chega depois da lista e então se marca como lidos.
+ 
+ ## Convenções
+ - Dinheiro é sempre inteiro em centavos (`*_centavos`). Nunca use número com vírgula para dinheiro.
+@@ -16,3 +17,4 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - O webhook de pagamento é idempotente pelo `evento.id`: um evento repetido não muda nada.
+ - Textos da tela em português, com o valor formatado por `formatarReais`.
+ - Migrations só acrescentam; nunca apagam coluna com dado.
++- Marcar avisos como lidos sempre manda `{ ate }`, o id do aviso mais novo que a tela mostrou (`marcarLidos` em `src/api/avisos.js`): o servidor marca só os do usuário com id <= `ate`. Nunca marque "todos".
+diff --git a/docs/specs/2026-12-03-avisos-do-pedido.md b/docs/specs/2026-12-03-avisos-do-pedido.md
+new file mode 100644
+index 0000000..ca8f8cb
+--- /dev/null
++++ b/docs/specs/2026-12-03-avisos-do-pedido.md
+@@ -0,0 +1,60 @@
++# Avisos do pedido
++
++> Pedido: avisar o dono do pedido quando o pagamento dele é confirmado, com um sino de avisos novos e a lista na tela, sem perder o aviso que chega com a tela aberta.
++
++## Contexto
++- Hoje o pagamento chega pelo webhook (`receberPagamento`, `src/api/webhook.js`) e só muda o status do pedido para `pago` (`marcarPago`, `src/api/pedidos.js`). Ninguém é avisado.
++- O pedido não sabe de quem é: `criarPedido` guarda só `id`, `itens`, `total_centavos` e `status`.
++- A API fica em `src/api/rotas.js` (função `tratar`): toda rota passa pelo `authGuard` (`src/auth.js`) e responde `{ dados, erro }`. O estado vive em memória, como o dos pedidos.
++- A tela de checkout (`src/web/checkout.js`) e o `scripts/ver-checkout.mjs` são o modelo da tela nova: funções que recebem `buscar` e um elemento, testáveis e conferíveis sem navegador.
++- O risco central é o "marcar como lidos": se a tela mandar "marque tudo", um aviso que chegou depois de a lista carregar some sem a pessoa ter visto. Por isso a tela manda o `ate` (o id do aviso mais novo que ela mostrou) e o servidor respeita esse limite.
++
++## Requisitos
++1. `criarPedido` aceita `usuario_id` opcional (padrão `null`) e o guarda no pedido; os usos e testes de hoje, sem `usuario_id`, continuam iguais.
++2. `src/api/avisos.js` guarda os avisos em memória, por usuário. Cada aviso tem `id`, `pedido_id`, `texto`, `criado_em` (ISO 8601) e `lido`.
++3. O `id` é um número inteiro crescente por usuário, começando em 1, e nunca é reaproveitado.
++4. `criarAviso(usuario_id, { pedido_id, texto })` cria o aviso como não lido e o devolve.
++5. `receberPagamento` cria um aviso para `usuario_id` do pedido, com o texto "O pedido <id> foi pago.", só na primeira vez que o pedido passa a pago: evento repetido, pedido já pago, pedido inexistente e pedido sem `usuario_id` não criam aviso.
++6. `listarAvisos(usuario_id, { limite })` devolve os mais novos primeiro, no máximo `limite` (padrão 20, máximo 50). Na rota, `limite` vem da query e, se não for inteiro de 1 a 50, a resposta é o erro "limite inválido".
++7. `contarNaoLidos(usuario_id)` conta os não lidos de todos os avisos do usuário, não só os da página.
++8. `GET /api/avisos` devolve `{ avisos, nao_lidos }`; `GET /api/avisos/contagem` devolve `{ nao_lidos }`; `POST /api/avisos/lidos` marca como lidos. As três ficam fora de `ROTAS_PUBLICAS` (sem login, 401) e usam `req.usuario.id`: nenhum usuário lê ou marca aviso de outro.
++9. `POST /api/avisos/lidos` recebe `{ ate }`, o id do aviso mais novo que a tela mostrou, e `marcarLidos` marca como lidos só os avisos do usuário com `id <= ate`. Um aviso que chegou depois de a tela carregar a lista (id maior) continua não lido.
++10. Sem `ate` válido (inteiro, número, maior ou igual a 1) a resposta é o erro "ate inválido" e nada é marcado. Com `ate` válido, a resposta devolve `{ nao_lidos }`, a contagem que sobrou.
++11. `src/web/avisos.js` tem funções puras para o texto do sino ("3 avisos novos", "1 aviso novo", "Nenhum aviso novo") e da lista, e guarda no estado o `ate` da lista mostrada (`mostrarAvisos`), que `marcarComoLidos` envia. Sem lista carregada, `marcarComoLidos` não manda nada.
++12. `scripts/ver-avisos.mjs` imprime o que a tela mostraria para um usuário de exemplo, usando as funções da tela por cima de `tratar`, sem navegador e offline.
++
++## Critérios de aceite
++1. Um pedido criado sem `usuario_id` e os testes de pedido e webhook de hoje seguem passando. Verificar: `node --test test/pedidos.test.js test/webhook.test.js`
++2. Pagar um pedido com dono cria um aviso para ele, uma única vez, mesmo com evento repetido. Verificar: `node --test test/avisos.test.js`
++3. Pagar um pedido sem dono, já pago ou inexistente não cria aviso e não dá erro. Verificar: `node --test test/avisos.test.js`
++4. O `id` de cada usuário começa em 1 e cresce de um em um, sem depender dos avisos dos outros. Verificar: `node --test test/avisos.test.js`
++5. A lista vem dos mais novos para os mais antigos, o `limite` corta, e `limite` inválido dá erro. Verificar: `node --test test/avisos.test.js`
++6. As três rotas respondem 401 sem login e só enxergam os avisos do usuário logado. Verificar: `node --test test/avisos.test.js`
++7. Marcar como lidos com `ate` marca só os avisos com `id <= ate`; o aviso que chegou depois da lista continua não lido. Verificar: `node --test test/avisos.test.js`
++8. `ate` ausente, não numérico, menor que 1 ou fracionário dá erro e não marca nada. Verificar: `node --test test/avisos.test.js`
++9. O sino mostra "2 avisos novos" para a `ana` e "Nenhum aviso novo" para a `bia`. Verificar: `node scripts/ver-avisos.mjs ana`
++10. Com um aviso chegando depois da lista, marcar como lidos deixa "1 aviso novo". Verificar: `node scripts/ver-avisos.mjs ana --marcar`
++11. A integração da tela, pelo mesmo comando do aceite, passa. Verificar: `node --test integracao/avisos.integ.mjs`
++12. A tela manda no marcar como lidos o `ate` da lista que mostrou, e o aviso que chega com a tela aberta mantém o sino em "1 aviso novo". Verificar: `node --test test/avisos.test.js`
++13. O lint segue sem `console.log` em `src/`. Verificar: `npm run lint`
++14. A contagem de não lidos inclui os avisos que ficaram fora da página do `limite`. Verificar: `node --test test/avisos.test.js`
++15. Lint, testes e integração da suíte inteira passam. Verificar: `npm run suite`
++
++## Suposições
++- O usuário de cada pedido vem de quem chama `criarPedido` (`usuario_id`); a API de hoje não tem rota de criar pedido, então nada mais preenche esse campo.
++- O texto do aviso não leva o valor do pedido: `src/api` não importa `formatarReais`, que é da tela. Se o texto passar a mostrar dinheiro, a tela formata a partir de `total_centavos`.
++- O `ate` vem de um id que a própria tela recebeu do servidor; por isso o servidor só exige que seja um número inteiro maior ou igual a 1.
++- Um usuário que ainda não tem aviso nenhum tem a lista vazia e o sino em "Nenhum aviso novo"; não é erro.
++- Os avisos ficam só em memória e somem ao reiniciar, como os pedidos. Não há migration.
++- A lista mostra uma página só (os `limite` mais novos); quem tem mais avisos que isso vê o sino com a contagem total, e o `ate` cobre só o que a tela mostrou.
++- `ate` maior que o último id existente é aceito e marca todos os avisos já existentes: ids só crescem, então nenhum aviso futuro cai nesse alcance.
++
++## Fora do escopo
++- Rota para criar pedido ou para ligar um pedido a um usuário depois de criado.
++- Avisos de outros eventos (pedido cancelado, enviado) e avisos por e-mail ou push.
++- Página seguinte da lista (cursor ou `antes`), apagar aviso e marcar um aviso só.
++- Limpar avisos antigos (sem prazo de validade nesta obra).
++- Persistência em banco e migration; atualização do sino em tempo real.
++- Marcar como lidos pelo `GET` (abrir a lista não marca nada: só o `POST` marca).
++- Garantir a ordem entre dois avisos criados no mesmo milissegundo por `criado_em`: a ordem é a do `id`.
++- Mudar `src/web/checkout.html` ou criar uma página HTML de avisos.
+diff --git a/integracao/avisos.integ.mjs b/integracao/avisos.integ.mjs
+new file mode 100644
+index 0000000..8653bc6
+--- /dev/null
++++ b/integracao/avisos.integ.mjs
+@@ -0,0 +1,21 @@
++// integração: a tela de avisos de ponta a ponta, pelo mesmo comando que o aceite usa (scripts/ver-avisos.mjs)
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++
++const tela = (...args) => spawnSync('node', ['scripts/ver-avisos.mjs', ...args], { encoding: 'utf8' });
++
++test('a tela mostra os avisos novos do usuário de exemplo', () => {
++  const r = tela('ana');
++  assert.equal(r.status, 0, `o ver-avisos saiu ${r.status}: ${r.stderr.trim()}`);
++  assert.equal(r.stdout.trim(), '2 avisos novos\n(novo) O pedido 2 foi pago.\n(novo) O pedido 1 foi pago.');
++});
++
++test('outro usuário não vê os avisos da ana', () => {
++  assert.equal(tela('bia').stdout.trim(), 'Nenhum aviso novo\nVocê não tem avisos.');
++});
++
++test('o aviso que chega depois da lista continua não lido', () => {
++  const linhas = tela('ana', '--marcar').stdout.trim().split('\n');
++  assert.equal(linhas.at(-1), 'Depois de marcar como lidos: 1 aviso novo');
++});
+diff --git a/scripts/ver-avisos.mjs b/scripts/ver-avisos.mjs
+new file mode 100644
+index 0000000..bd2391a
+--- /dev/null
++++ b/scripts/ver-avisos.mjs
+@@ -0,0 +1,28 @@
++// mostra no terminal o que a tela de avisos mostra para um usuário de exemplo ('ana' tem 2 avisos, 'bia' nenhum), sem
++// navegador e offline: usa as funções da tela (src/web/avisos.js) por cima das rotas de verdade (src/api/rotas.js).
++// Com --marcar, um aviso novo chega depois de a lista aparecer e só então a pessoa marca como lidos.
++import { mostrarAvisos, marcarComoLidos, novoEstado } from '../src/web/avisos.js';
++import { criarPedido } from '../src/api/pedidos.js';
++import { receberPagamento } from '../src/api/webhook.js';
++import { tratar } from '../src/api/rotas.js';
++
++const [usuarioId = 'ana', opcao] = process.argv.slice(2);
++const usuario = { id: usuarioId };
++for (const id of ['1', '2', '3']) criarPedido({ id, itens: [{ preco_centavos: 1050, quantidade: 1 }], usuario_id: 'ana' });
++receberPagamento({ id: 'e1', pedido_id: '1' });
++receberPagamento({ id: 'e2', pedido_id: '2' });
++
++const chamar = (metodo, url, corpo) => {
++  const u = new URL(url, 'http://local');
++  return tratar({ metodo, caminho: u.pathname, consulta: Object.fromEntries(u.searchParams), corpo, usuario }).corpo;
++};
++const tela = { sino: { textContent: '' }, lista: { textContent: '' } };
++const estado = novoEstado();
++await mostrarAvisos(async (url) => chamar('GET', url), tela, estado);
++console.log(tela.sino.textContent);
++console.log(tela.lista.textContent);
++if (opcao === '--marcar') {
++  receberPagamento({ id: 'e3', pedido_id: '3' }); // chega depois de a lista ser mostrada
++  await marcarComoLidos(async (url, corpo) => chamar('POST', url, corpo), tela, estado);
++  console.log(`Depois de marcar como lidos: ${tela.sino.textContent}`);
++}
+diff --git a/src/api/avisos.js b/src/api/avisos.js
+new file mode 100644
+index 0000000..916073d
+--- /dev/null
++++ b/src/api/avisos.js
+@@ -0,0 +1,42 @@
++// avisos do pedido: em memória, por usuário. O id do aviso é crescente por usuário (1, 2, 3…), nunca reaproveitado.
++export const LIMITE_PADRAO = 20;
++export const LIMITE_MAXIMO = 50;
++
++const porUsuario = new Map(); // usuario_id -> { proximo, avisos } (avisos em ordem de id crescente)
++
++function deUsuario(usuario_id) {
++  if (!porUsuario.has(usuario_id)) porUsuario.set(usuario_id, { proximo: 1, avisos: [] });
++  return porUsuario.get(usuario_id);
++}
++
++export function criarAviso(usuario_id, { pedido_id, texto }) {
++  const conta = deUsuario(usuario_id);
++  const aviso = { id: conta.proximo++, pedido_id, texto, criado_em: new Date().toISOString(), lido: false };
++  conta.avisos.push(aviso);
++  return aviso;
++}
++
++// os mais novos primeiro; `limite` corta a lista (a primeira página)
++export function listarAvisos(usuario_id, { limite = LIMITE_PADRAO } = {}) {
++  const corte = Math.min(limite, LIMITE_MAXIMO);
++  return deUsuario(usuario_id).avisos.slice(-corte).reverse();
++}
++
++export function contarNaoLidos(usuario_id) {
++  return deUsuario(usuario_id).avisos.filter((a) => !a.lido).length;
++}
++
++// a lista com a contagem de não lidos de todos os avisos do usuário (não só dos da página)
++export function resumoAvisos(usuario_id, limite) {
++  const n = limite === undefined ? LIMITE_PADRAO : Number(limite);
++  if (!Number.isInteger(n) || n < 1 || n > LIMITE_MAXIMO) return { dados: null, erro: 'limite inválido' };
++  return { dados: { avisos: listarAvisos(usuario_id, { limite: n }), nao_lidos: contarNaoLidos(usuario_id) }, erro: null };
++}
++
++// `ate` é o id do aviso mais novo que a tela mostrou. Marca como lidos só os avisos deste usuário com id <= ate:
++// o que chegou depois de a tela carregar a lista (id maior) continua não lido.
++export function marcarLidos(usuario_id, ate) {
++  if (typeof ate !== 'number' || !Number.isInteger(ate) || ate < 1) return { dados: null, erro: 'ate inválido' };
++  for (const aviso of deUsuario(usuario_id).avisos) if (aviso.id <= ate) aviso.lido = true;
++  return { dados: { nao_lidos: contarNaoLidos(usuario_id) }, erro: null };
++}
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..06cb758 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,8 @@
+ const pedidos = new Map();
+ 
+-export function criarPedido({ id, itens }) {
++export function criarPedido({ id, itens, usuario_id = null }) {
+   const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++  const pedido = { id, itens, total_centavos, status: 'aberto', usuario_id };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..4e4b728 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,11 +1,15 @@
+ import { authGuard } from '../auth.js';
+ import { resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
++import { contarNaoLidos, marcarLidos, resumoAvisos } from './avisos.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
++  'GET /api/avisos': (req) => resumoAvisos(req.usuario.id, req.consulta?.limite),
++  'GET /api/avisos/contagem': (req) => ({ dados: { nao_lidos: contarNaoLidos(req.usuario.id) }, erro: null }),
++  'POST /api/avisos/lidos': (req) => marcarLidos(req.usuario.id, req.corpo?.ate),
+ };
+ 
+ export function tratar(req) {
+diff --git a/src/api/webhook.js b/src/api/webhook.js
+index 87b2112..fb831ad 100644
+--- a/src/api/webhook.js
++++ b/src/api/webhook.js
+@@ -1,10 +1,17 @@
+-import { marcarPago } from './pedidos.js';
++import { buscarPedido, marcarPago } from './pedidos.js';
++import { criarAviso } from './avisos.js';
+ 
+ const vistos = new Set();
+ 
+ export function receberPagamento(evento) {
+   if (vistos.has(evento.id)) return { dados: { ignorado: true }, erro: null };
+   vistos.add(evento.id);
++  const pedido = buscarPedido(evento.pedido_id);
++  const jaPago = pedido?.status === 'pago';
+   marcarPago(evento.pedido_id);
++  // o dono é avisado uma vez, quando o pedido passa a pago (pedido sem dono ou já pago não avisa)
++  if (pedido && !jaPago && pedido.usuario_id !== null) {
++    criarAviso(pedido.usuario_id, { pedido_id: pedido.id, texto: `O pedido ${pedido.id} foi pago.` });
++  }
+   return { dados: { ignorado: false }, erro: null };
+ }
+diff --git a/src/web/avisos.js b/src/web/avisos.js
+new file mode 100644
+index 0000000..508bf65
+--- /dev/null
++++ b/src/web/avisos.js
+@@ -0,0 +1,26 @@
++// a tela de avisos: o sino ("3 avisos novos") e a lista. O estado guarda o `ate` da lista mostrada, o id do aviso mais
++// novo que a pessoa viu, que é o que o marcar como lidos manda ao servidor.
++export const novoEstado = () => ({ ate: null });
++
++export const textoSino = (n) => (n === 1 ? '1 aviso novo' : n > 1 ? `${n} avisos novos` : 'Nenhum aviso novo');
++
++export const textoLista = (avisos) =>
++  avisos.length ? avisos.map((a) => `${a.lido ? '' : '(novo) '}${a.texto}`).join('\n') : 'Você não tem avisos.';
++
++// o id mais novo da lista (null se ela está vazia)
++export const ateDaLista = (avisos) => (avisos.length ? Math.max(...avisos.map((a) => a.id)) : null);
++
++export async function mostrarAvisos(buscar, tela, estado) {
++  const { dados, erro } = await buscar('/api/avisos');
++  if (erro) { estado.ate = null; tela.lista.textContent = 'Não foi possível carregar os avisos.'; return; }
++  estado.ate = ateDaLista(dados.avisos);
++  tela.sino.textContent = textoSino(dados.nao_lidos);
++  tela.lista.textContent = textoLista(dados.avisos);
++}
++
++// manda o `ate` guardado; o sino passa a mostrar o que sobrou não lido (inclusive o que chegou depois da lista)
++export async function marcarComoLidos(enviar, tela, estado) {
++  if (estado.ate === null) return;
++  const { dados, erro } = await enviar('/api/avisos/lidos', { ate: estado.ate });
++  tela.sino.textContent = erro ? 'Não foi possível marcar os avisos como lidos.' : textoSino(dados.nao_lidos);
++}
+diff --git a/test/avisos.test.js b/test/avisos.test.js
+new file mode 100644
+index 0000000..f212096
+--- /dev/null
++++ b/test/avisos.test.js
+@@ -0,0 +1,141 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarAviso, listarAvisos, contarNaoLidos, marcarLidos, resumoAvisos, LIMITE_MAXIMO } from '../src/api/avisos.js';
++import { criarPedido } from '../src/api/pedidos.js';
++import { receberPagamento } from '../src/api/webhook.js';
++import { tratar } from '../src/api/rotas.js';
++import { textoSino, textoLista, ateDaLista, mostrarAvisos, marcarComoLidos, novoEstado } from '../src/web/avisos.js';
++
++const aviso = (usuario, n) => criarAviso(usuario, { pedido_id: `p${n}`, texto: `aviso ${n}` });
++
++test('o id é crescente por usuário e o aviso nasce não lido', () => {
++  const a1 = aviso('u-id', 1);
++  const a2 = aviso('u-id', 2);
++  assert.deepEqual([a1.id, a2.id], [1, 2]);
++  assert.equal(aviso('u-id-outro', 1).id, 1);
++  assert.equal(a1.lido, false);
++  assert.match(a1.criado_em, /^\d{4}-\d\d-\d\dT/);
++});
++
++test('a lista traz os mais novos primeiro e o limite corta', () => {
++  for (let n = 1; n <= 5; n++) aviso('u-lista', n);
++  assert.deepEqual(listarAvisos('u-lista').map((a) => a.id), [5, 4, 3, 2, 1]);
++  assert.deepEqual(listarAvisos('u-lista', { limite: 2 }).map((a) => a.id), [5, 4]);
++  assert.deepEqual(listarAvisos('ninguem'), []);
++});
++
++test('a contagem de não lidos inclui os avisos fora da página', () => {
++  for (let n = 1; n <= 3; n++) aviso('u-pagina', n);
++  const { dados } = resumoAvisos('u-pagina', '1');
++  assert.deepEqual([dados.avisos.length, dados.nao_lidos], [1, 3]);
++});
++
++test('o limite da lista da API tem de ser inteiro de 1 até o máximo', () => {
++  aviso('u-limite', 1);
++  assert.equal(resumoAvisos('u-limite', '1').dados.avisos.length, 1);
++  for (const ruim of ['0', '-1', 'x', '1.5', '', LIMITE_MAXIMO + 1]) {
++    assert.deepEqual(resumoAvisos('u-limite', ruim), { dados: null, erro: 'limite inválido' }, `limite ${ruim}`);
++  }
++});
++
++test('marcar como lidos até o id marca só esse trecho', () => {
++  for (let n = 1; n <= 4; n++) aviso('u-ate', n);
++  assert.deepEqual(marcarLidos('u-ate', 2), { dados: { nao_lidos: 2 }, erro: null });
++  assert.deepEqual(listarAvisos('u-ate').map((a) => a.lido), [false, false, true, true]);
++});
++
++test('o aviso que chega depois da lista não é marcado', () => {
++  aviso('u-depois', 1);
++  aviso('u-depois', 2);
++  const ate = listarAvisos('u-depois')[0].id; // a tela mostrou até o 2
++  aviso('u-depois', 3); // chega depois
++  assert.equal(marcarLidos('u-depois', ate).dados.nao_lidos, 1);
++  assert.equal(listarAvisos('u-depois')[0].lido, false);
++});
++
++test('marcar como lidos nunca mexe nos avisos de outro usuário', () => {
++  aviso('u-dono', 1);
++  aviso('u-vizinho', 1);
++  marcarLidos('u-dono', 99);
++  assert.equal(contarNaoLidos('u-dono'), 0);
++  assert.equal(contarNaoLidos('u-vizinho'), 1);
++});
++
++test('sem ate válido responde erro e não marca nada', () => {
++  aviso('u-erro', 1);
++  for (const ruim of [undefined, null, '1', 0, -3, 1.5, NaN, Infinity, {}, [1]]) {
++    assert.deepEqual(marcarLidos('u-erro', ruim), { dados: null, erro: 'ate inválido' });
++  }
++  assert.equal(contarNaoLidos('u-erro'), 1);
++});
++
++test('o pedido pago avisa o dono uma vez; sem dono ou repetido não avisa', () => {
++  criarPedido({ id: 'a1', itens: [], usuario_id: 'u-pago' });
++  criarPedido({ id: 'a2', itens: [] });
++  receberPagamento({ id: 'ev-a1', pedido_id: 'a1' });
++  receberPagamento({ id: 'ev-a1', pedido_id: 'a1' }); // evento repetido
++  receberPagamento({ id: 'ev-a1-bis', pedido_id: 'a1' }); // outro evento, pedido já pago
++  receberPagamento({ id: 'ev-a2', pedido_id: 'a2' });
++  receberPagamento({ id: 'ev-nada', pedido_id: 'nao-existe' });
++  const [a] = listarAvisos('u-pago');
++  assert.equal(contarNaoLidos('u-pago'), 1);
++  assert.deepEqual([a.pedido_id, a.texto], ['a1', 'O pedido a1 foi pago.']);
++});
++
++test('as rotas de avisos exigem login', () => {
++  for (const [metodo, caminho] of [['GET', '/api/avisos'], ['GET', '/api/avisos/contagem'], ['POST', '/api/avisos/lidos']]) {
++    assert.deepEqual(tratar({ metodo, caminho }), { status: 401, corpo: { dados: null, erro: 'não autenticado' } });
++  }
++});
++
++test('as rotas listam, contam e marcam só os avisos do usuário logado', () => {
++  const eu = { id: 'u-rota' };
++  const req = (metodo, caminho, extra = {}) => tratar({ metodo, caminho, usuario: eu, consulta: {}, ...extra }).corpo;
++  aviso('u-rota', 1);
++  aviso('u-rota', 2);
++  aviso('u-rota-outro', 1);
++  assert.equal(req('GET', '/api/avisos').dados.nao_lidos, 2);
++  assert.equal(req('GET', '/api/avisos', { consulta: { limite: '1' } }).dados.avisos[0].id, 2);
++  assert.equal(req('GET', '/api/avisos', { consulta: { limite: '0' } }).erro, 'limite inválido');
++  assert.deepEqual(req('GET', '/api/avisos/contagem'), { dados: { nao_lidos: 2 }, erro: null });
++  assert.equal(req('POST', '/api/avisos/lidos', { corpo: {} }).erro, 'ate inválido');
++  assert.deepEqual(req('POST', '/api/avisos/lidos', { corpo: { ate: 1 } }), { dados: { nao_lidos: 1 }, erro: null });
++  assert.equal(contarNaoLidos('u-rota-outro'), 1);
++});
++
++test('o texto do sino e da lista', () => {
++  assert.equal(textoSino(0), 'Nenhum aviso novo');
++  assert.equal(textoSino(1), '1 aviso novo');
++  assert.equal(textoSino(3), '3 avisos novos');
++  assert.equal(textoLista([]), 'Você não tem avisos.');
++  assert.equal(textoLista([{ id: 2, texto: 'B', lido: false }, { id: 1, texto: 'A', lido: true }]), '(novo) B\nA');
++  assert.equal(ateDaLista([{ id: 7 }, { id: 4 }]), 7);
++  assert.equal(ateDaLista([]), null);
++});
++
++test('a tela guarda o ate da lista mostrada e o aviso que chegou depois continua novo', async () => {
++  const eu = { id: 'u-tela' };
++  const chamar = (metodo) => async (url, corpo) => {
++    const u = new URL(url, 'http://local');
++    return tratar({ metodo, caminho: u.pathname, consulta: Object.fromEntries(u.searchParams), corpo, usuario: eu }).corpo;
++  };
++  aviso('u-tela', 1);
++  aviso('u-tela', 2);
++  const tela = { sino: {}, lista: {} };
++  const estado = novoEstado();
++  await mostrarAvisos(chamar('GET'), tela, estado);
++  assert.equal(estado.ate, 2);
++  assert.equal(tela.sino.textContent, '2 avisos novos');
++  aviso('u-tela', 3); // chega com a tela aberta
++  await marcarComoLidos(chamar('POST'), tela, estado);
++  assert.equal(tela.sino.textContent, '1 aviso novo');
++  assert.equal(contarNaoLidos('u-tela'), 1);
++});
++
++test('a tela sem lista carregada não manda nada ao marcar como lidos', async () => {
++  let chamou = false;
++  const tela = { sino: { textContent: 'antes' }, lista: {} };
++  await marcarComoLidos(async () => { chamou = true; return { dados: { nao_lidos: 0 }, erro: null }; }, tela, novoEstado());
++  assert.equal(chamou, false);
++  assert.equal(tela.sino.textContent, 'antes');
++});

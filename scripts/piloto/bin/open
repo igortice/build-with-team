@@ -1,0 +1,3 @@
+#!/bin/sh
+# Teste automatizado: registra o pedido de abrir, sem abrir nada na tela.
+echo "$(date '+%H:%M:%S') open $*" >> "${PILOTO_OPEN_LOG:-/tmp/piloto-open.log}"

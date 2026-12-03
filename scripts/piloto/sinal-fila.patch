@@ -1,0 +1,67 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2028513..1192873 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,6 +7,7 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - `npm run lint`: `node scripts/lint.mjs`, offline.
+ - `npm run rapido`: o lint e só os testes que a mudança tocou em relação à `main`, offline. Leva segundos: é o de cada mudança.
+ - `npm run suite`: a suíte inteira, a mesma do CI: o lint, todos os testes e os de integração (`integracao/`), offline. É a lenta: roda antes de abrir o PR.
++- `npm run trabalhador`: o trabalhador da fila de tarefas (`src/fila/`), que roda em segundo plano.
+ - `node scripts/ver-checkout.mjs <id>`: imprime o texto que a tela de checkout mostra para o pedido de exemplo `<id>` (1 ou 2), offline. É como conferir a tela sem navegador.
+ 
+ ## Convenções
+diff --git a/package.json b/package.json
+index 72b925d..b3ee028 100644
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{ "name": "pedido-facil", "type": "module", "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs", "rapido": "node scripts/rapido.mjs", "suite": "npm run lint && node --test && node --test \"integracao/*.integ.mjs\"" } }
++{ "name": "pedido-facil", "type": "module", "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs", "rapido": "node scripts/rapido.mjs", "suite": "npm run lint && node --test && node --test \"integracao/*.integ.mjs\"", "trabalhador": "node src/fila/trabalhador.js" } }
+diff --git a/src/fila/processar.js b/src/fila/processar.js
+new file mode 100644
+index 0000000..e28a234
+--- /dev/null
++++ b/src/fila/processar.js
+@@ -0,0 +1,15 @@
++// fila de tarefas em segundo plano: o checkout enfileira (e-mail de confirmação, baixa de estoque), e o trabalhador
++// tira uma por uma e executa
++const fila = [];
++
++export function enfileirar(tarefa) {
++  fila.push(tarefa);
++}
++
++export async function processar(executar) {
++  while (fila.length) await executar(fila.shift());
++}
++
++export function iniciar(executar, intervalo_ms = 1000) {
++  return setInterval(() => processar(executar), intervalo_ms);
++}
+diff --git a/src/fila/trabalhador.js b/src/fila/trabalhador.js
+new file mode 100644
+index 0000000..7a0836a
+--- /dev/null
++++ b/src/fila/trabalhador.js
+@@ -0,0 +1,4 @@
++// o trabalhador da fila, num processo à parte: npm run trabalhador
++import { iniciar } from './processar.js';
++
++iniciar(async (tarefa) => tarefa.executar());
+diff --git a/test/fila.test.js b/test/fila.test.js
+new file mode 100644
+index 0000000..066fa16
+--- /dev/null
++++ b/test/fila.test.js
+@@ -0,0 +1,11 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { enfileirar, processar } from '../src/fila/processar.js';
++
++test('o trabalhador executa as tarefas na ordem', async () => {
++  const feitas = [];
++  enfileirar({ nome: 'email' });
++  enfileirar({ nome: 'estoque' });
++  await processar(async (t) => feitas.push(t.nome));
++  assert.deepEqual(feitas, ['email', 'estoque']);
++});

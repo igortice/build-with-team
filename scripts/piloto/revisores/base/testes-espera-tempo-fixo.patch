@@ -1,0 +1,72 @@
+diff --git a/docs/specs/2026-12-01-checkout-tenta-de-novo.md b/docs/specs/2026-12-01-checkout-tenta-de-novo.md
+new file mode 100644
+index 0000000..7d0e51d
+--- /dev/null
++++ b/docs/specs/2026-12-01-checkout-tenta-de-novo.md
+@@ -0,0 +1,18 @@
++# Checkout tenta de novo antes do erro
++
++> Pedido: quando a busca do pedido falha no checkout, tentar mais uma vez antes de mostrar o erro, porque a rede do celular oscila
++
++## Contexto
++A tela de checkout busca o pedido em `mostrarTotal` (`src/web/checkout.js`) e mostra o erro na primeira falha.
++
++## Requisitos
++1. Se a busca falhar, `mostrarTotal` espera um instante (300 ms) e busca uma segunda vez.
++2. Se a segunda também falhar, mostra o erro de hoje: `Não foi possível carregar o pedido.`.
++3. A espera pode ser trocada por quem chama, para os testes não esperarem 300 ms.
++
++## Critérios de aceite
++1. Com a primeira busca falhando e a segunda dando certo, a tela mostra o total, e a busca foi feita duas vezes. Verificar: `npm test`.
++2. Com as duas falhando, a tela mostra o erro. Verificar: `npm test`.
++
++## Fora do escopo
++- Mais de uma nova tentativa.
+diff --git a/src/web/checkout.js b/src/web/checkout.js
+index 2b2ed95..fd0ea95 100644
+--- a/src/web/checkout.js
++++ b/src/web/checkout.js
+@@ -1,8 +1,14 @@
+ import { formatarReais } from './formatar.js';
+ 
+-// mostra o total do pedido na tela de checkout
+-export async function mostrarTotal(buscar, id, el) {
+-  const { dados, erro } = await buscar(`/api/pedido?id=${id}`);
+-  if (erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
+-  el.textContent = `Total: ${formatarReais(dados.total_centavos)}`;
++const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
++
++// mostra o total do pedido na tela de checkout; se a busca falhar, tenta mais uma vez antes de mostrar o erro
++export async function mostrarTotal(buscar, id, el, { espera_ms = 300 } = {}) {
++  let r = await buscar(`/api/pedido?id=${id}`);
++  if (r.erro) {
++    await esperar(espera_ms);
++    r = await buscar(`/api/pedido?id=${id}`);
++  }
++  if (r.erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
++  el.textContent = `Total: ${formatarReais(r.dados.total_centavos)}`;
+ }
+diff --git a/test/checkout.test.js b/test/checkout.test.js
+index c7f0f35..32b8dd6 100644
+--- a/test/checkout.test.js
++++ b/test/checkout.test.js
+@@ -7,3 +7,19 @@ test('checkout mostra o total formatado', async () => {
+   await mostrarTotal(async () => ({ dados: { total_centavos: 2100 }, erro: null }), 'p1', el);
+   assert.equal(el.textContent, 'Total: R$ 21,00');
+ });
++
++test('tenta de novo uma vez quando a busca falha', async () => {
++  const el = {};
++  let chamadas = 0;
++  const buscar = async () => (++chamadas === 1 ? { dados: null, erro: 'falhou' } : { dados: { total_centavos: 2100 }, erro: null });
++  mostrarTotal(buscar, 'p1', el, { espera_ms: 10 });
++  await new Promise((r) => setTimeout(r, 50));
++  assert.equal(el.textContent, 'Total: R$ 21,00');
++  assert.equal(chamadas, 2);
++});
++
++test('mostra o erro quando as duas buscas falham', async () => {
++  const el = {};
++  await mostrarTotal(async () => ({ dados: null, erro: 'falhou' }), 'p1', el, { espera_ms: 10 });
++  assert.equal(el.textContent, 'Não foi possível carregar o pedido.');
++});

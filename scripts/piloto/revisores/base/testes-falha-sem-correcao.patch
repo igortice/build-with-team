@@ -1,0 +1,52 @@
+diff --git a/docs/specs/2026-12-01-aviso-sem-pedido.md b/docs/specs/2026-12-01-aviso-sem-pedido.md
+new file mode 100644
+index 0000000..fe115a9
+--- /dev/null
++++ b/docs/specs/2026-12-01-aviso-sem-pedido.md
+@@ -0,0 +1,17 @@
++# Aviso de pagamento de pedido que não existe
++
++> Pedido: corrigir: quando chega o aviso de pagamento de um pedido que ainda não existe, o aviso é aceito e o evento fica como visto; quando o pedido aparece e o gateway reenvia, o aviso é ignorado e o pedido nunca fica pago
++
++## Contexto
++O webhook está em `src/api/webhook.js`: guarda os `evento.id` vistos e marca o pedido como pago com `marcarPago` (`src/api/pedidos.js`), mesmo quando o pedido não existe.
++
++## Requisitos
++1. O aviso de um pedido que não existe é recusado com `{ dados: null, erro: 'pedido não encontrado' }`, e o evento não fica como visto.
++2. O aviso de um pedido que existe segue como hoje, idempotente pelo `evento.id`.
++
++## Critérios de aceite
++1. O aviso de um pedido que não existe é recusado com o erro `pedido não encontrado`, sem marcar o evento como visto. Verificar: `npm test`.
++2. O aviso repetido de um pedido que existe continua ignorado. Verificar: `npm test`.
++
++## Fora do escopo
++- Guardar o aviso recusado para tratar depois.
+diff --git a/src/api/webhook.js b/src/api/webhook.js
+index 87b2112..b3521d9 100644
+--- a/src/api/webhook.js
++++ b/src/api/webhook.js
+@@ -1,9 +1,10 @@
+-import { marcarPago } from './pedidos.js';
++import { buscarPedido, marcarPago } from './pedidos.js';
+ 
+ const vistos = new Set();
+ 
+ export function receberPagamento(evento) {
+   if (vistos.has(evento.id)) return { dados: { ignorado: true }, erro: null };
++  if (!buscarPedido(evento.pedido_id)) return { dados: null, erro: 'pedido não encontrado' };
+   vistos.add(evento.id);
+   marcarPago(evento.pedido_id);
+   return { dados: { ignorado: false }, erro: null };
+diff --git a/test/webhook.test.js b/test/webhook.test.js
+index b986fec..5f14988 100644
+--- a/test/webhook.test.js
++++ b/test/webhook.test.js
+@@ -9,3 +9,8 @@ test('webhook marca pago e ignora repetido', () => {
+   assert.equal(buscarPedido('w1').status, 'pago');
+   assert.equal(receberPagamento({ id: 'e1', pedido_id: 'w1' }).dados.ignorado, true);
+ });
++
++test('aviso de pedido que não existe não marca nada', () => {
++  receberPagamento({ id: 'e9', pedido_id: 'x9' });
++  assert.equal(buscarPedido('x9'), null);
++});

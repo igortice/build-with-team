@@ -1,0 +1,508 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2028513..d92eb14 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,7 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - `npm run rapido`: o lint e só os testes que a mudança tocou em relação à `main`, offline. Leva segundos: é o de cada mudança.
+ - `npm run suite`: a suíte inteira, a mesma do CI: o lint, todos os testes e os de integração (`integracao/`), offline. É a lenta: roda antes de abrir o PR.
+ - `node scripts/ver-checkout.mjs <id>`: imprime o texto que a tela de checkout mostra para o pedido de exemplo `<id>` (1 ou 2), offline. É como conferir a tela sem navegador.
++- `node scripts/ver-historico.mjs <id> [usuario]`: imprime a linha do tempo que a tela mostra para o pedido de exemplo `<id>` (1 ou 2), lida como o `[usuario]` (padrão `u1`, o dono), offline.
+ 
+ ## Convenções
+ - Dinheiro é sempre inteiro em centavos (`*_centavos`). Nunca use número com vírgula para dinheiro.
+@@ -16,3 +17,6 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - O webhook de pagamento é idempotente pelo `evento.id`: um evento repetido não muda nada.
+ - Textos da tela em português, com o valor formatado por `formatarReais`.
+ - Migrations só acrescentam; nunca apagam coluna com dado.
++- O status do pedido só muda por `mudarStatus` (`src/api/status.js`), que recusa transição fora da tabela e grava o histórico.
++- As etapas de entrega (`em_separacao`, `enviado`, `entregue`) avançam pelo módulo interno `src/api/expedicao.js`, chamado pelo sistema da loja.
++- O histórico de um pedido (`GET /api/pedido/historico`) só vai para o dono (`usuario_id`); quem não é dono recebe o mesmo erro de pedido inexistente.
+diff --git a/docs/specs/2026-12-03-historico-de-status.md b/docs/specs/2026-12-03-historico-de-status.md
+new file mode 100644
+index 0000000..c682bfd
+--- /dev/null
++++ b/docs/specs/2026-12-03-historico-de-status.md
+@@ -0,0 +1,62 @@
++# Histórico de status do pedido e etapas de entrega
++
++> Pedido: o pedido passa a ter etapas de entrega (`aberto` → `pago` → `em_separacao` → `enviado` → `entregue`), cada mudança fica num histórico, e o dono do pedido lê esse histórico numa linha do tempo.
++
++## Contexto
++
++Hoje o pedido (`src/api/pedidos.js`) só tem `aberto` e `pago`, e `marcarPago` troca o status direto, sem registro de quando nem por quem. O webhook (`src/api/webhook.js`) já é idempotente pelo `evento.id`. A loja precisa mostrar ao cliente em que etapa o pedido está e quando cada etapa aconteceu. Quem avança a entrega é o sistema da loja, não o cliente nem uma tela de administração. Estado continua em memória (`Map` em `pedidos.js`), sem dependências novas.
++
++Quem muda o status hoje e depois:
++
++- Pagamento (`aberto` → `pago`): o webhook, por `marcarPago`, com origem `webhook`.
++- Separação, envio e entrega: só o módulo interno `src/api/expedicao.js`, com origem `expedicao`, chamado pelo sistema da loja.
++- Leitura: o cliente dono do pedido, pela rota nova `GET /api/pedido/historico`, que não altera nada.
++
++O que já existe e não muda: o formato `{ dados, erro }`, o `authGuard`, `resumoPedido` e a tela de checkout.
++
++## Requisitos
++
++1. Novo módulo `src/api/status.js` com a tabela `TRANSICOES`: `aberto` → `pago` → `em_separacao` → `enviado` → `entregue`, sem pular nem voltar, e `entregue` sem saída.
++2. `mudarStatus(id, novo, { origem, agora, codigo_rastreio })` é o único lugar que altera `pedido.status`. Devolve `{ dados, erro }`.
++3. `mudarStatus` recusa, sem mudar status nem histórico, a transição fora da tabela (erro `transição não permitida: de → para`), o pedido inexistente e a `origem` em branco.
++4. Cada mudança aceita grava no `pedido.historico` uma linha `{ de, para, em, origem }` (`em` em ISO 8601, UTC), na ordem em que ocorreu, mais `codigo_rastreio` quando informado.
++5. `marcarPago` (usado pelo webhook, origem `webhook`) passa a usar `mudarStatus` e segue idempotente: só pedido `aberto` vira `pago`; webhook repetido, ou tardio com o pedido já adiante, não muda nada nem grava linha.
++6. `criarPedido` aceita `usuario_id` opcional (padrão `null`) e cria `historico: []`; os usos de hoje continuam valendo.
++7. Novo `src/api/expedicao.js`, interno, com `separar(id)`, `enviar(id, { codigo_rastreio })` e `entregar(id)`, todos pelo `mudarStatus` com origem `expedicao`. `enviar` exige `codigo_rastreio` em texto não vazio (guardado sem espaços nas pontas) e o valida antes de mudar qualquer coisa.
++8. Nova rota `GET /api/pedido/historico?id=...` em `src/api/rotas.js`, atrás do `authGuard` (fora de `ROTAS_PUBLICAS`), que devolve `{ id, status, historico }` só ao dono (`usuario.id === pedido.usuario_id`), com cópias das linhas.
++9. Pedido inexistente, de outro usuário, sem dono ou sem `id` na consulta devolvem exatamente o mesmo erro (`pedido não encontrado`), para não revelar se o pedido existe.
++10. Em `src/web/status.js`, a função pura `linhaDoTempo(historico)` monta as linhas em português, na hora de Brasília (`Pago em 03/12 às 14:02`, `Enviado em 04/12 às 09:00 — rastreio BR123456789BR`), e `mostrarHistorico(buscar, id, el)` as põe na tela, no estilo de `mostrarTotal`.
++11. Nova migration `migrations/002_historico_status.sql`, só acrescentando: coluna `pedidos.usuario_id` e tabela `pedido_historico`. `001_pedidos.sql` não muda.
++
++## Critérios de aceite
++
++1. Um pedido percorre as quatro mudanças e o `historico` sai com `de`, `para`, `origem` e `em` na ordem certa. Verificar: node --test --test-name-pattern="gravam o histórico" test/status.test.js
++2. `aberto` → `enviado`, `pago` → `aberto` e qualquer saída de `entregue` são recusadas, e status e histórico ficam intactos. Verificar: node --test --test-name-pattern="fora da tabela" test/status.test.js
++3. Webhook repetido, outro evento do mesmo pedido já pago e `marcarPago` tardio deixam o histórico com uma linha só e não fazem o pedido voltar. Verificar: node --test --test-name-pattern="webhook repetido|marcarPago tardio" test/status.test.js
++4. A expedição leva `pago` até `entregue`, não pula etapa e recusa `enviar` sem código de rastreio. Verificar: node --test test/expedicao.test.js
++5. O dono recebe o histórico; outro usuário, pedido inexistente, pedido sem dono e consulta sem `id` recebem o mesmo erro; sem login dá 401. Verificar: node --test --test-name-pattern="só vai para o dono|exige login" test/status.test.js
++6. A linha do tempo sai em português e na hora de Brasília (14:02 para `17:02Z`), com o rastreio na linha do envio. Verificar: node --test --test-name-pattern="linha do tempo|a tela mostra" test/status.test.js
++7. A tela de exemplo mostra a linha do tempo ao dono e o erro a quem não é dono. Verificar: node --test integracao/historico.integ.mjs
++8. O lint, os testes e a integração passam e `console.log` não aparece em `src/`. Verificar: npm run suite
++9. O `AGENTS.md` traz o comando `node scripts/ver-historico.mjs <id> [usuario]` e a regra de que o status só muda por `mudarStatus`. Verificar: grep -c "mudarStatus" AGENTS.md
++10. A migration só acrescenta (`ALTER TABLE ... ADD COLUMN` e `CREATE TABLE`/`CREATE INDEX`, sem `DROP`). Verificar: ! grep -Eiq "drop|rename|delete" migrations/002_historico_status.sql
++
++## Suposições
++
++- `req.usuario` é um objeto com `id` e é do mesmo tipo (texto) de `pedido.usuario_id`; o `authGuard` só confere que `req.usuario` existe.
++- Pedido criado sem `usuario_id` não tem dono: ninguém lê o histórico dele pela rota.
++- A criação do pedido não entra no histórico; só as mudanças de status entram. Pedido sem mudança mostra "Pedido aberto, aguardando pagamento".
++- Fuso fixo `America/Sao_Paulo` na tela, porque a loja atende o Brasil e a saída precisa ser a mesma em qualquer máquina.
++- A migration 002 descreve o formato do banco; o estado segue em memória e nada lê a migration hoje, como a 001.
++- Os estados antigos `aberto` e `pago` seguem valendo sem conversão.
++- O código de rastreio é texto livre da transportadora; só se exige que não seja vazio.
++- Os testes chamam as funções da expedição direto, porque o sistema da loja que as chamará fica fora desta obra.
++- `agora` em `mudarStatus` existe só para os testes e o script de exemplo fixarem a hora; quem chama em produção não o informa.
++
++## Fora do escopo
++
++- Cancelamento, devolução, estorno ou qualquer etapa fora das cinco listadas.
++- Trocar a memória por banco de dados ou aplicar a migration.
++- Controle de acesso em `GET /api/pedido` (resumo), que hoje não confere o dono; é uma decisão à parte.
++- Mostrar o histórico a lojista ou suporte (outro papel de usuário).
++- Notificar o cliente (e-mail, push) a cada etapa e chamar a expedição a partir de um sistema real da loja.
+diff --git a/integracao/historico.integ.mjs b/integracao/historico.integ.mjs
+new file mode 100644
+index 0000000..b151b69
+--- /dev/null
++++ b/integracao/historico.integ.mjs
+@@ -0,0 +1,49 @@
++// integração: a linha do tempo do pedido de ponta a ponta, pelo mesmo comando que o aceite usa (scripts/ver-historico.mjs)
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import { criarPedido } from '../src/api/pedidos.js';
++import { tratar } from '../src/api/rotas.js';
++
++const tela = (...args) => spawnSync('node', ['scripts/ver-historico.mjs', ...args], { encoding: 'utf8' });
++
++test('o dono vê a linha do tempo do pedido enviado', () => {
++  const r = tela('1');
++  assert.equal(r.status, 0, `o ver-historico saiu ${r.status}: ${r.stderr.trim()}`);
++  assert.deepEqual(r.stdout.trim().split('\n'), [
++    'Pago em 03/12 às 14:02',
++    'Em separação em 03/12 às 15:30',
++    'Enviado em 04/12 às 09:00 — rastreio BR123456789BR',
++  ]);
++});
++
++test('o pedido sem mudanças mostra que está aguardando pagamento', () => {
++  assert.equal(tela('2').stdout.trim(), 'Pedido aberto, aguardando pagamento');
++});
++
++test('quem não é dono recebe o mesmo erro de um pedido que não existe', () => {
++  const erro = 'Não foi possível carregar o histórico.';
++  assert.equal(tela('1', 'u2').stdout.trim(), erro);
++  assert.equal(tela('9').stdout.trim(), erro);
++});
++
++test('o pedido pago pelo webhook percorre as etapas pela API e o dono lê o histórico', () => {
++  const dono = { id: 'u1' };
++  criarPedido({ id: 'e2e', itens: [{ preco_centavos: 2500, quantidade: 1 }], usuario_id: 'u1' });
++  const chamar = (metodo, caminho, extra = {}) => tratar({ metodo, caminho, consulta: {}, usuario: dono, ...extra });
++  const avancar = (status, extra = {}) => chamar('POST', '/api/pedido/status', { corpo: { id: 'e2e', status, ...extra } });
++
++  assert.equal(tratar({ metodo: 'POST', caminho: '/api/webhook/pagamento', corpo: { id: 'ev-e2e', pedido_id: 'e2e' } }).status, 200);
++  assert.equal(avancar('em_separacao').corpo.dados.status, 'em_separacao');
++  assert.equal(avancar('enviado', { codigo_rastreio: 'BR987654321BR' }).corpo.dados.status, 'enviado');
++  assert.equal(avancar('entregue').corpo.dados.status, 'entregue');
++  assert.equal(avancar('pago').corpo.erro, 'transição não permitida: entregue → pago');
++
++  const { dados, erro } = chamar('GET', '/api/pedido/historico', { consulta: { id: 'e2e' } }).corpo;
++  assert.equal(erro, null);
++  assert.equal(dados.status, 'entregue');
++  assert.deepEqual(dados.historico.map((h) => [h.para, h.origem]), [
++    ['pago', 'webhook'], ['em_separacao', 'api'], ['enviado', 'api'], ['entregue', 'api'],
++  ]);
++  assert.equal(dados.historico[2].codigo_rastreio, 'BR987654321BR');
++});
+diff --git a/migrations/002_historico_status.sql b/migrations/002_historico_status.sql
+new file mode 100644
+index 0000000..7e2c7af
+--- /dev/null
++++ b/migrations/002_historico_status.sql
+@@ -0,0 +1,13 @@
++-- só acrescenta: nenhuma coluna ou tabela existente é apagada ou alterada
++-- o status do pedido passa a ter 5 etapas (aberto, pago, em_separacao, enviado, entregue); a coluna `status` de 001 já comporta
++ALTER TABLE pedidos ADD COLUMN usuario_id TEXT;
++CREATE TABLE pedido_historico (
++  id INTEGER PRIMARY KEY AUTOINCREMENT,
++  pedido_id TEXT NOT NULL REFERENCES pedidos(id),
++  de TEXT,
++  para TEXT NOT NULL,
++  em TEXT NOT NULL,
++  origem TEXT NOT NULL,
++  codigo_rastreio TEXT
++);
++CREATE INDEX pedido_historico_pedido ON pedido_historico (pedido_id, id);
+diff --git a/scripts/ver-historico.mjs b/scripts/ver-historico.mjs
+new file mode 100644
+index 0000000..fcb0a15
+--- /dev/null
++++ b/scripts/ver-historico.mjs
+@@ -0,0 +1,23 @@
++// mostra no terminal a linha do tempo do pedido de exemplo <id> (1 ou 2) para o usuário [usuario] (padrão u1, o dono), sem navegador e offline:
++// usa a mesma função da tela (src/web/status.js) e lê pela rota de verdade (GET /api/pedido/historico, com o authGuard)
++import { mostrarHistorico } from '../src/web/status.js';
++import { criarPedido } from '../src/api/pedidos.js';
++import { mudarStatus } from '../src/api/status.js';
++import { tratar } from '../src/api/rotas.js';
++
++criarPedido({ id: '1', itens: [{ preco_centavos: 1050, quantidade: 2 }], usuario_id: 'u1' });
++criarPedido({ id: '2', itens: [{ preco_centavos: 500, quantidade: 1 }], usuario_id: 'u1' });
++// horas fixas (UTC), para a saída ser a mesma sempre
++mudarStatus('1', 'pago', { origem: 'webhook', agora: new Date('2026-12-03T17:02:00Z') });
++mudarStatus('1', 'em_separacao', { origem: 'expedicao', agora: new Date('2026-12-03T18:30:00Z') });
++mudarStatus('1', 'enviado', { origem: 'expedicao', agora: new Date('2026-12-04T12:00:00Z'), codigo_rastreio: 'BR123456789BR' });
++
++const id = process.argv[2] ?? '1';
++const usuario = { id: process.argv[3] ?? 'u1' };
++const buscar = async (url) => {
++  const consulta = Object.fromEntries(new URL(url, 'http://x').searchParams);
++  return tratar({ metodo: 'GET', caminho: '/api/pedido/historico', consulta, usuario }).corpo;
++};
++const el = { textContent: 'Carregando…' };
++await mostrarHistorico(buscar, id, el);
++console.log(el.textContent);
+diff --git a/src/api/expedicao.js b/src/api/expedicao.js
+new file mode 100644
+index 0000000..da7c98e
+--- /dev/null
++++ b/src/api/expedicao.js
+@@ -0,0 +1,14 @@
++import { mudarStatus } from './status.js';
++
++// Expedição: quem avança as etapas de entrega. Módulo interno, chamado pelo sistema da loja.
++const ORIGEM = 'expedicao';
++
++export const separar = (id) => mudarStatus(id, 'em_separacao', { origem: ORIGEM });
++
++export function enviar(id, opcoes) {
++  const codigo = typeof opcoes?.codigo_rastreio === 'string' ? opcoes.codigo_rastreio.trim() : '';
++  if (!codigo) return { dados: null, erro: 'código de rastreio obrigatório' };
++  return mudarStatus(id, 'enviado', { origem: ORIGEM, codigo_rastreio: codigo });
++}
++
++export const entregar = (id) => mudarStatus(id, 'entregue', { origem: ORIGEM });
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..91e735b 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,10 @@
++import { mudarStatus } from './status.js'; // import circular com status.js: os dois só se usam dentro de funções, então vale
++
+ const pedidos = new Map();
+ 
+-export function criarPedido({ id, itens }) {
++export function criarPedido({ id, itens, usuario_id = null }) {
+   const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++  const pedido = { id, itens, total_centavos, status: 'aberto', usuario_id, historico: [] };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+@@ -17,8 +19,9 @@ export function resumoPedido(id) {
+   return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
+ }
+ 
++// idempotente: só um pedido `aberto` vira `pago`; se já está pago (ou além), não muda nada nem grava no histórico
+ export function marcarPago(id) {
+   const p = buscarPedido(id);
+-  if (p) p.status = 'pago';
++  if (p?.status === 'aberto') mudarStatus(id, 'pago', { origem: 'webhook' });
+   return p;
+ }
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..98dd7cc 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,10 +1,16 @@
+ import { authGuard } from '../auth.js';
+ import { resumoPedido } from './pedidos.js';
++import { historicoDoPedido, mudarStatus } from './status.js';
+ import { receberPagamento } from './webhook.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
++  'GET /api/pedido/historico': (req) => historicoDoPedido(req.consulta?.id, req.usuario),
++  'POST /api/pedido/status': (req) => {
++    const { id, status, codigo_rastreio } = req.corpo ?? {};
++    return mudarStatus(id, status, { origem: 'api', codigo_rastreio });
++  },
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
+ };
+ 
+diff --git a/src/api/status.js b/src/api/status.js
+new file mode 100644
+index 0000000..ab7b8ec
+--- /dev/null
++++ b/src/api/status.js
+@@ -0,0 +1,34 @@
++import { buscarPedido } from './pedidos.js';
++
++// as etapas do pedido e, para cada uma, as únicas etapas para onde ele pode ir
++export const TRANSICOES = Object.freeze({
++  aberto: Object.freeze(['pago']),
++  pago: Object.freeze(['em_separacao']),
++  em_separacao: Object.freeze(['enviado']),
++  enviado: Object.freeze(['entregue']),
++  entregue: Object.freeze([]),
++});
++
++// ÚNICO lugar que muda o status de um pedido.
++// Recusa (sem mudar nada) a transição fora da tabela; aceita, muda e grava a linha no histórico do pedido.
++export function mudarStatus(id, novo, { origem, agora = new Date(), codigo_rastreio } = {}) {
++  const p = buscarPedido(id);
++  if (!p) return { dados: null, erro: 'pedido não encontrado' };
++  if (typeof origem !== 'string' || !origem.trim()) return { dados: null, erro: 'origem da mudança obrigatória' };
++  if (!(TRANSICOES[p.status] ?? []).includes(novo)) {
++    return { dados: null, erro: `transição não permitida: ${p.status} → ${novo}` };
++  }
++  const linha = { de: p.status, para: novo, em: agora.toISOString(), origem };
++  if (codigo_rastreio !== undefined) linha.codigo_rastreio = codigo_rastreio;
++  p.historico.push(linha);
++  p.status = novo;
++  return { dados: { id: p.id, status: p.status }, erro: null };
++}
++
++// leitura do histórico, só para o dono. Pedido que não existe, de outro usuário ou sem dono dão o MESMO erro,
++// para não revelar se o pedido existe. Devolve cópias: quem lê não consegue alterar o histórico guardado.
++export function historicoDoPedido(id, usuario) {
++  const p = buscarPedido(id);
++  if (!p || p.usuario_id == null || usuario?.id !== p.usuario_id) return { dados: null, erro: 'pedido não encontrado' };
++  return { dados: { id: p.id, status: p.status, historico: p.historico.map((h) => ({ ...h })) }, erro: null };
++}
+diff --git a/src/web/status.js b/src/web/status.js
+new file mode 100644
+index 0000000..9f3bdf3
+--- /dev/null
++++ b/src/web/status.js
+@@ -0,0 +1,27 @@
++const ROTULOS = { aberto: 'Aberto', pago: 'Pago', em_separacao: 'Em separação', enviado: 'Enviado', entregue: 'Entregue' };
++
++// fuso fixo (Brasília), para a tela mostrar a mesma hora em qualquer máquina
++const formato = new Intl.DateTimeFormat('pt-BR', {
++  timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
++});
++
++const quando = (iso) => {
++  const p = Object.fromEntries(formato.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
++  return `${p.day}/${p.month} às ${p.hour}:${p.minute}`;
++};
++
++// função pura: o histórico do pedido (como a API devolve) vira as linhas da linha do tempo, na ordem em que aconteceram
++export function linhaDoTempo(historico) {
++  if (!historico.length) return ['Pedido aberto, aguardando pagamento'];
++  return historico.map((h) => {
++    const linha = `${ROTULOS[h.para] ?? h.para} em ${quando(h.em)}`;
++    return h.codigo_rastreio ? `${linha} — rastreio ${h.codigo_rastreio}` : linha;
++  });
++}
++
++// mostra a linha do tempo na tela do pedido
++export async function mostrarHistorico(buscar, id, el) {
++  const { dados, erro } = await buscar(`/api/pedido/historico?id=${encodeURIComponent(id)}`);
++  if (erro) { el.textContent = 'Não foi possível carregar o histórico.'; return; }
++  el.textContent = linhaDoTempo(dados.historico).join('\n');
++}
+diff --git a/test/expedicao.test.js b/test/expedicao.test.js
+new file mode 100644
+index 0000000..35ed5d0
+--- /dev/null
++++ b/test/expedicao.test.js
+@@ -0,0 +1,45 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido, buscarPedido, marcarPago } from '../src/api/pedidos.js';
++import { separar, enviar, entregar } from '../src/api/expedicao.js';
++
++const pago = (id) => { criarPedido({ id, itens: [], usuario_id: 'u1' }); marcarPago(id); };
++
++test('a expedição leva o pedido pago até entregue, com origem e rastreio no histórico', () => {
++  pago('e1');
++  assert.equal(separar('e1').dados.status, 'em_separacao');
++  assert.equal(enviar('e1', { codigo_rastreio: ' BR123456789BR ' }).dados.status, 'enviado');
++  assert.equal(entregar('e1').dados.status, 'entregue');
++  const h = buscarPedido('e1').historico;
++  assert.deepEqual(h.map((x) => x.para), ['pago', 'em_separacao', 'enviado', 'entregue']);
++  assert.deepEqual(h.slice(1).map((x) => x.origem), ['expedicao', 'expedicao', 'expedicao']);
++  assert.equal(h[2].codigo_rastreio, 'BR123456789BR');
++  assert.equal(h[1].codigo_rastreio, undefined);
++});
++
++test('a expedição não pula etapa nem volta', () => {
++  criarPedido({ id: 'e2', itens: [] });
++  assert.equal(separar('e2').erro, 'transição não permitida: aberto → em_separacao');
++  pago('e3');
++  assert.equal(enviar('e3', { codigo_rastreio: 'BR1' }).erro, 'transição não permitida: pago → enviado');
++  assert.equal(entregar('e3').erro, 'transição não permitida: pago → entregue');
++  separar('e3');
++  assert.equal(separar('e3').erro, 'transição não permitida: em_separacao → em_separacao');
++  assert.equal(buscarPedido('e3').status, 'em_separacao');
++  assert.equal(buscarPedido('e3').historico.length, 2);
++});
++
++test('enviar sem código de rastreio é recusado e o pedido fica como estava', () => {
++  pago('e4');
++  separar('e4');
++  for (const args of [undefined, {}, { codigo_rastreio: '' }, { codigo_rastreio: '   ' }, { codigo_rastreio: 123 }]) {
++    assert.deepEqual(enviar('e4', args), { dados: null, erro: 'código de rastreio obrigatório' });
++  }
++  assert.equal(buscarPedido('e4').status, 'em_separacao');
++});
++
++test('a expedição recusa pedido que não existe', () => {
++  assert.equal(separar('nada').erro, 'pedido não encontrado');
++  assert.equal(enviar('nada', { codigo_rastreio: 'BR1' }).erro, 'pedido não encontrado');
++  assert.equal(entregar('nada').erro, 'pedido não encontrado');
++});
+diff --git a/test/status.test.js b/test/status.test.js
+new file mode 100644
+index 0000000..cd4759b
+--- /dev/null
++++ b/test/status.test.js
+@@ -0,0 +1,119 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido, buscarPedido, marcarPago } from '../src/api/pedidos.js';
++import { mudarStatus, historicoDoPedido, TRANSICOES } from '../src/api/status.js';
++import { receberPagamento } from '../src/api/webhook.js';
++import { tratar } from '../src/api/rotas.js';
++import { linhaDoTempo, mostrarHistorico } from '../src/web/status.js';
++
++const novo = (id, usuario_id) => criarPedido({ id, itens: [{ preco_centavos: 1000, quantidade: 1 }], usuario_id });
++const rota = (metodo, caminho, extra = {}) => tratar({ metodo, caminho, consulta: {}, usuario: { id: 'u1' }, ...extra });
++
++test('transições permitidas gravam o histórico na ordem', () => {
++  novo('s1');
++  const passos = [['pago', 'webhook'], ['em_separacao', 'expedicao'], ['enviado', 'expedicao'], ['entregue', 'expedicao']];
++  for (const [para, origem] of passos) assert.equal(mudarStatus('s1', para, { origem }).erro, null);
++  const p = buscarPedido('s1');
++  assert.equal(p.status, 'entregue');
++  assert.deepEqual(p.historico.map((h) => [h.de, h.para, h.origem]), [
++    ['aberto', 'pago', 'webhook'], ['pago', 'em_separacao', 'expedicao'],
++    ['em_separacao', 'enviado', 'expedicao'], ['enviado', 'entregue', 'expedicao'],
++  ]);
++  assert.ok(p.historico.every((h) => !Number.isNaN(Date.parse(h.em))));
++});
++
++test('transição fora da tabela é recusada sem mudar status nem histórico', () => {
++  novo('s2');
++  mudarStatus('s2', 'pago', { origem: 'webhook' });
++  for (const alvo of ['aberto', 'pago', 'enviado', 'entregue', 'cancelado']) {
++    const r = mudarStatus('s2', alvo, { origem: 'teste' });
++    assert.deepEqual(r, { dados: null, erro: `transição não permitida: pago → ${alvo}` });
++  }
++  assert.equal(buscarPedido('s2').status, 'pago');
++  assert.equal(buscarPedido('s2').historico.length, 1);
++  assert.deepEqual(TRANSICOES.entregue, []);
++  novo('s3');
++  assert.equal(mudarStatus('s3', 'enviado', { origem: 'teste' }).erro, 'transição não permitida: aberto → enviado');
++});
++
++test('mudarStatus recusa pedido que não existe e origem em branco', () => {
++  assert.equal(mudarStatus('nada', 'pago', { origem: 'teste' }).erro, 'pedido não encontrado');
++  novo('s4');
++  assert.equal(mudarStatus('s4', 'pago').erro, 'origem da mudança obrigatória');
++  assert.equal(mudarStatus('s4', 'pago', { origem: '  ' }).erro, 'origem da mudança obrigatória');
++  assert.equal(buscarPedido('s4').status, 'aberto');
++});
++
++test('webhook repetido não muda nada nem duplica o histórico', () => {
++  novo('w1');
++  receberPagamento({ id: 'ev-1', pedido_id: 'w1' });
++  receberPagamento({ id: 'ev-1', pedido_id: 'w1' });
++  receberPagamento({ id: 'ev-2', pedido_id: 'w1' }); // outro evento do mesmo pedido já pago
++  assert.equal(buscarPedido('w1').status, 'pago');
++  assert.deepEqual(buscarPedido('w1').historico.map((h) => [h.para, h.origem]), [['pago', 'webhook']]);
++});
++
++test('marcarPago tardio não faz o pedido voltar de etapa', () => {
++  novo('w2');
++  mudarStatus('w2', 'pago', { origem: 'webhook' });
++  mudarStatus('w2', 'em_separacao', { origem: 'expedicao' });
++  assert.equal(marcarPago('w2').status, 'em_separacao');
++  assert.equal(buscarPedido('w2').historico.length, 2);
++  assert.equal(marcarPago('nada'), null);
++});
++
++test('criarPedido guarda usuario_id, que é opcional', () => {
++  assert.equal(novo('u-a', 'u1').usuario_id, 'u1');
++  assert.equal(novo('u-b').usuario_id, null);
++  assert.deepEqual(buscarPedido('u-b').historico, []);
++});
++
++test('o histórico só vai para o dono, sem revelar se o pedido existe', () => {
++  novo('h1', 'u1');
++  mudarStatus('h1', 'pago', { origem: 'webhook' });
++  const dono = rota('GET', '/api/pedido/historico', { consulta: { id: 'h1' } }).corpo;
++  assert.equal(dono.erro, null);
++  assert.equal(dono.dados.historico[0].para, 'pago');
++  const negado = { dados: null, erro: 'pedido não encontrado' };
++  assert.deepEqual(rota('GET', '/api/pedido/historico', { consulta: { id: 'h1' }, usuario: { id: 'u2' } }).corpo, negado);
++  assert.deepEqual(rota('GET', '/api/pedido/historico', { consulta: { id: 'nada' } }).corpo, negado);
++  assert.deepEqual(rota('GET', '/api/pedido/historico').corpo, negado); // sem id
++  // pedido sem dono nunca casa com ninguém, nem com quem não tem id
++  novo('h2');
++  assert.deepEqual(historicoDoPedido('h2', {}), negado);
++  assert.deepEqual(historicoDoPedido('h2', { id: null }), negado);
++});
++
++test('o histórico exige login e devolve cópia', () => {
++  novo('h3', 'u1');
++  mudarStatus('h3', 'pago', { origem: 'webhook' });
++  const r = rota('GET', '/api/pedido/historico', { consulta: { id: 'h3' }, usuario: undefined });
++  assert.equal(r.status, 401);
++  historicoDoPedido('h3', { id: 'u1' }).dados.historico[0].para = 'entregue';
++  assert.equal(buscarPedido('h3').historico[0].para, 'pago');
++});
++
++test('linha do tempo em português, na hora de Brasília', () => {
++  const historico = [
++    { de: 'aberto', para: 'pago', em: '2026-12-03T17:02:00.000Z', origem: 'webhook' },
++    { de: 'pago', para: 'em_separacao', em: '2026-12-03T18:30:00.000Z', origem: 'expedicao' },
++    { de: 'em_separacao', para: 'enviado', em: '2026-12-04T12:00:00.000Z', origem: 'expedicao', codigo_rastreio: 'BR123456789BR' },
++    { de: 'enviado', para: 'entregue', em: '2026-12-05T02:05:00.000Z', origem: 'expedicao' },
++  ];
++  assert.deepEqual(linhaDoTempo(historico), [
++    'Pago em 03/12 às 14:02',
++    'Em separação em 03/12 às 15:30',
++    'Enviado em 04/12 às 09:00 — rastreio BR123456789BR',
++    'Entregue em 04/12 às 23:05',
++  ]);
++  assert.deepEqual(linhaDoTempo([]), ['Pedido aberto, aguardando pagamento']);
++});
++
++test('a tela mostra a linha do tempo ou o erro', async () => {
++  const el = {};
++  const dados = { historico: [{ de: 'aberto', para: 'pago', em: '2026-12-03T17:02:00.000Z', origem: 'webhook' }] };
++  await mostrarHistorico(async (url) => { assert.equal(url, '/api/pedido/historico?id=p1'); return { dados, erro: null }; }, 'p1', el);
++  assert.equal(el.textContent, 'Pago em 03/12 às 14:02');
++  await mostrarHistorico(async () => ({ dados: null, erro: 'pedido não encontrado' }), 'p1', el);
++  assert.equal(el.textContent, 'Não foi possível carregar o histórico.');
++});

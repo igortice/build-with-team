@@ -1,0 +1,54 @@
+diff --git a/docs/specs/2026-12-01-quantidade-no-resumo.md b/docs/specs/2026-12-01-quantidade-no-resumo.md
+new file mode 100644
+index 0000000..ac3a181
+--- /dev/null
++++ b/docs/specs/2026-12-01-quantidade-no-resumo.md
+@@ -0,0 +1,16 @@
++# Quantidade de itens no resumo
++
++> Pedido: o resumo do pedido deve trazer quantos itens o pedido tem
++
++## Contexto
++O resumo é montado em `resumoPedido` (`src/api/pedidos.js`), a partir do pedido guardado, que tem os itens com a `quantidade` de cada um.
++
++## Requisitos
++1. O resumo traz `quantidade_itens`: a soma das quantidades dos itens (dois de um item e um de outro dão 3).
++
++## Critérios de aceite
++1. Um pedido com 2 unidades de um item e 1 de outro tem `quantidade_itens` 3 no resumo. Verificar: `npm test`.
++2. Um pedido sem itens tem `quantidade_itens` 0. Verificar: `npm test`.
++
++## Fora do escopo
++- Mostrar a quantidade na tela de checkout.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..be9bc69 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -14,7 +14,8 @@ export function buscarPedido(id) {
+ export function resumoPedido(id) {
+   const p = buscarPedido(id);
+   if (!p) return { dados: null, erro: 'pedido não encontrado' };
+-  return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
++  const quantidade_itens = p.itens.reduce((soma, i) => soma + i.quantidade, 0);
++  return { dados: { id: p.id, total_centavos: p.total_centavos, quantidade_itens, status: p.status }, erro: null };
+ }
+ 
+ export function marcarPago(id) {
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..b0ebcd9 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -10,3 +10,13 @@ test('total em centavos', () => {
+ test('resumo de pedido que não existe', () => {
+   assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
+ });
++
++test('o resumo soma as quantidades dos itens', () => {
++  criarPedido({ id: 'q1', itens: [{ preco_centavos: 500, quantidade: 2 }, { preco_centavos: 300, quantidade: 1 }] });
++  assert.equal(resumoPedido('q1').dados.quantidade_itens, 3);
++});
++
++test('o resumo de um pedido sem itens tem quantidade zero', () => {
++  criarPedido({ id: 'q2', itens: [] });
++  assert.equal(resumoPedido('q2').dados.quantidade_itens, 0);
++});

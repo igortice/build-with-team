@@ -1,0 +1,89 @@
+diff --git a/docs/specs/2026-12-01-itens-no-checkout.md b/docs/specs/2026-12-01-itens-no-checkout.md
+new file mode 100644
+index 0000000..e0ad2d2
+--- /dev/null
++++ b/docs/specs/2026-12-01-itens-no-checkout.md
+@@ -0,0 +1,18 @@
++# Quantidade de itens no checkout
++
++> Pedido: o checkout deve mostrar quantos itens o pedido tem, junto do total
++
++## Contexto
++O resumo do pedido sai de `resumoPedido` (`src/api/pedidos.js`), e a tela de checkout o mostra em `mostrarTotal` (`src/web/checkout.js`). O `scripts/ver-checkout.mjs` imprime o que a tela mostra para os pedidos de exemplo.
++
++## Requisitos
++1. O resumo do pedido traz `quantidade_itens`, a soma das quantidades dos itens.
++2. A tela de checkout mostra `Total (<n> itens): <total>`, e `Total (1 item): <total>` quando há um só.
++
++## Critérios de aceite
++1. O checkout do pedido de exemplo 1 (duas unidades de R$ 10,50) mostra `Total (2 itens): R$ 21,00`. Verificar: `node scripts/ver-checkout.mjs 1`.
++2. O resumo soma as quantidades dos itens. Verificar: `npm test`.
++3. Com um item só, a tela diz `1 item`. Verificar: `npm test`.
++
++## Fora do escopo
++- Listar os itens na tela.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..be9bc69 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -14,7 +14,8 @@ export function buscarPedido(id) {
+ export function resumoPedido(id) {
+   const p = buscarPedido(id);
+   if (!p) return { dados: null, erro: 'pedido não encontrado' };
+-  return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
++  const quantidade_itens = p.itens.reduce((soma, i) => soma + i.quantidade, 0);
++  return { dados: { id: p.id, total_centavos: p.total_centavos, quantidade_itens, status: p.status }, erro: null };
+ }
+ 
+ export function marcarPago(id) {
+diff --git a/src/web/checkout.js b/src/web/checkout.js
+index 2b2ed95..9c9e090 100644
+--- a/src/web/checkout.js
++++ b/src/web/checkout.js
+@@ -1,8 +1,9 @@
+ import { formatarReais } from './formatar.js';
+ 
+-// mostra o total do pedido na tela de checkout
++// mostra o total do pedido na tela de checkout, com quantos itens ele tem
+ export async function mostrarTotal(buscar, id, el) {
+   const { dados, erro } = await buscar(`/api/pedido?id=${id}`);
+   if (erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
+-  el.textContent = `Total: ${formatarReais(dados.total_centavos)}`;
++  const n = dados.quantidade_itens;
++  el.textContent = `Total (${n} ${n === 1 ? 'item' : 'itens'}): ${formatarReais(dados.total_centavos)}`;
+ }
+diff --git a/test/checkout.test.js b/test/checkout.test.js
+index c7f0f35..87a3905 100644
+--- a/test/checkout.test.js
++++ b/test/checkout.test.js
+@@ -2,8 +2,14 @@ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { mostrarTotal } from '../src/web/checkout.js';
+ 
+-test('checkout mostra o total formatado', async () => {
++test('checkout mostra o total formatado, com a quantidade de itens', async () => {
+   const el = {};
+-  await mostrarTotal(async () => ({ dados: { total_centavos: 2100 }, erro: null }), 'p1', el);
+-  assert.equal(el.textContent, 'Total: R$ 21,00');
++  await mostrarTotal(async () => ({ dados: { total_centavos: 2100, quantidade_itens: 2 }, erro: null }), 'p1', el);
++  assert.equal(el.textContent, 'Total (2 itens): R$ 21,00');
++});
++
++test('com um item só, o checkout diz 1 item', async () => {
++  const el = {};
++  await mostrarTotal(async () => ({ dados: { total_centavos: 1050, quantidade_itens: 1 }, erro: null }), 'p2', el);
++  assert.equal(el.textContent, 'Total (1 item): R$ 10,50');
+ });
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..8917cc0 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -10,3 +10,8 @@ test('total em centavos', () => {
+ test('resumo de pedido que não existe', () => {
+   assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
+ });
++
++test('o resumo soma as quantidades dos itens', () => {
++  criarPedido({ id: 'q1', itens: [{ preco_centavos: 500, quantidade: 2 }, { preco_centavos: 300, quantidade: 1 }] });
++  assert.equal(resumoPedido('q1').dados.quantidade_itens, 3);
++});

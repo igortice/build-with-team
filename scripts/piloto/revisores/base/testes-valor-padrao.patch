@@ -1,0 +1,87 @@
+diff --git a/docs/specs/2026-12-01-mudar-desconto.md b/docs/specs/2026-12-01-mudar-desconto.md
+new file mode 100644
+index 0000000..aa624e9
+--- /dev/null
++++ b/docs/specs/2026-12-01-mudar-desconto.md
+@@ -0,0 +1,18 @@
++# Mudar o desconto do pedido
++
++> Pedido: o atendente precisa mudar o desconto de um pedido que ainda não foi pago, e o total tem de acompanhar
++
++## Contexto
++O pedido é criado em `criarPedido` (`src/api/pedidos.js`), que soma os itens no `total_centavos`. Ainda não há desconto no pedido.
++
++## Requisitos
++1. O pedido guarda `desconto_centavos`, 0 quando não é informado, e o total já sai com o desconto.
++2. `mudarDesconto(id, desconto_centavos)` grava o novo desconto de um pedido aberto e recalcula o total.
++3. O pedido pago, ou que não existe, não muda: a função devolve o erro.
++
++## Critérios de aceite
++1. Mudar o desconto de um pedido aberto grava o desconto e recalcula o total. Verificar: `npm test`.
++2. O pedido pago não muda o desconto. Verificar: `npm test`.
++
++## Fora do escopo
++- A rota da API para o atendente.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..11b89f2 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,11 @@
+ const pedidos = new Map();
+ 
+-export function criarPedido({ id, itens }) {
+-  const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++const somarItens = (itens) => itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
++const preenchidos = (campos) => Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor));
++
++export function criarPedido({ id, itens, desconto_centavos = 0 }) {
++  const total_centavos = somarItens(itens) - desconto_centavos;
++  const pedido = { id, itens, desconto_centavos, total_centavos, status: 'aberto' };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+@@ -17,6 +20,14 @@ export function resumoPedido(id) {
+   return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
+ }
+ 
++export function mudarDesconto(id, desconto_centavos) {
++  const p = buscarPedido(id);
++  if (!p || p.status !== 'aberto') return { dados: null, erro: 'pedido não está aberto' };
++  Object.assign(p, preenchidos({ desconto_centavos }));
++  p.total_centavos = somarItens(p.itens) - p.desconto_centavos;
++  return { dados: { id: p.id, desconto_centavos: p.desconto_centavos, total_centavos: p.total_centavos }, erro: null };
++}
++
+ export function marcarPago(id) {
+   const p = buscarPedido(id);
+   if (p) p.status = 'pago';
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..b4be7f3 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
++import { criarPedido, marcarPago, mudarDesconto, resumoPedido } from '../src/api/pedidos.js';
+ 
+ test('total em centavos', () => {
+   const p = criarPedido({ id: 'p1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+@@ -10,3 +10,16 @@ test('total em centavos', () => {
+ test('resumo de pedido que não existe', () => {
+   assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
+ });
++
++test('mudar o desconto grava o desconto e recalcula o total', () => {
++  criarPedido({ id: 'd1', itens: [{ preco_centavos: 2100, quantidade: 1 }] });
++  const r = mudarDesconto('d1', 500);
++  assert.equal(r.dados.desconto_centavos, 500);
++  assert.equal(r.dados.total_centavos, 1600);
++});
++
++test('o pedido pago não muda o desconto', () => {
++  criarPedido({ id: 'd2', itens: [{ preco_centavos: 2100, quantidade: 1 }] });
++  marcarPago('d2');
++  assert.equal(mudarDesconto('d2', 500).erro, 'pedido não está aberto');
++});

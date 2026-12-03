@@ -1,0 +1,35 @@
+diff --git a/scripts/ver-checkout.mjs b/scripts/ver-checkout.mjs
+index dbf3337..207c795 100644
+--- a/scripts/ver-checkout.mjs
++++ b/scripts/ver-checkout.mjs
+@@ -1,7 +1,27 @@
+-// mostra no terminal o que a tela de checkout mostra para um pedido de exemplo, sem navegador e offline:
+-// usa a mesma função da tela (src/web/checkout.js), com os pedidos de exemplo montados e lidos pela API (src/api/pedidos.js)
+-import { mostrarTotal } from '../src/web/checkout.js';
++// mostra no terminal o que a tela de checkout mostra para um pedido de exemplo, sem navegador e offline: monta a tela
++// como o pacote da página, só com os módulos da lista PACOTE, e usa a mesma função da tela (src/web/checkout.js), com os
++// pedidos de exemplo montados e lidos pela API (src/api/pedidos.js)
++import { readFileSync } from 'node:fs';
++import { dirname, join, relative } from 'node:path';
++import { fileURLToPath } from 'node:url';
+ import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
++
++// os módulos que entram no pacote da tela de checkout
++const PACOTE = ['src/web/checkout.js', 'src/web/formatar.js'];
++
++const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
++const importados = (arquivo) => [...readFileSync(join(RAIZ, arquivo), 'utf8').matchAll(/^\s*import\s[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm)]
++  .map((m) => relative(RAIZ, join(RAIZ, dirname(arquivo), m[1])));
++const montados = new Set();
++const montar = (arquivo) => {
++  if (montados.has(arquivo)) return;
++  montados.add(arquivo);
++  if (!PACOTE.includes(arquivo)) { console.error(`módulo fora do pacote: ${arquivo}`); process.exit(1); }
++  importados(arquivo).forEach(montar);
++};
++montar('src/web/checkout.js');
++
++const { mostrarTotal } = await import('../src/web/checkout.js');
+ criarPedido({ id: '1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+ criarPedido({ id: '2', itens: [{ preco_centavos: 99999999, quantidade: 1 }] });
+ const id = process.argv[2] ?? '1';

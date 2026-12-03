@@ -1,0 +1,1188 @@
+<!doctype html>
+<!--
+  Visualizador fixo do /build-with-team-show. Não abra este arquivo direto: o scripts/montar.mjs
+  troca os dois marcadores entre @@, o da BIBLIOTECA (um <script id="biblioteca"> com o CSS da React Flow e os
+  módulos de references/vendor, em gzip+base64; no show embutido nas páginas do setup, em JSON) e o dos DADOS
+  (o modelo do time: nós, arestas e simulação), e grava TIME/team.html. O carregador no fim da página monta o
+  estilo e o import map no navegador e só então roda o app.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Time de agents</title>
+<!-- @@BIBLIOTECA@@ -->
+<style>
+/* A cor diz quem é o agent (um tom por tipo); o neutro escuro diz o que está acontecendo no fluxo. */
+:root {
+  --canvas: #f6f6f4; --dots: #dcdcd7; --card: #ffffff; --sunk: #f1f1ee; --line: #e3e3de; --line-2: #cfcfc8;
+  --ink: #18181b; --text: #27272a; --muted: #63636b; --faint: #6f6f77;
+  --edge: #6f6f77; --accent: #18181b; --accent-ink: #18181b; --accent-soft: rgba(24, 24, 27, .1);
+  --produz: #534ab7; --produz-ink: #3c3489; --builder: #ba7517; --builder-ink: #854f0b;
+  --revisa: #0f6e56; --revisa-ink: #085041; --lente: #d4537e; --lente-ink: #993556;
+  --warn: #a8540a; --warn-soft: #fbf0e3;
+  --sh: 0 1px 2px rgba(24, 24, 27, .05), 0 2px 8px -2px rgba(24, 24, 27, .06);
+  --sh-up: 0 2px 4px rgba(24, 24, 27, .06), 0 12px 28px -8px rgba(24, 24, 27, .14);
+  --sh-panel: 0 2px 6px rgba(24, 24, 27, .05), 0 24px 56px -16px rgba(24, 24, 27, .22);
+  --sel: #dcd9f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #0e0e10; --dots: #232326; --card: #17171a; --sunk: #1e1e22; --line: #29292e; --line-2: #3a3a40;
+    --ink: #f4f4f5; --text: #e4e4e7; --muted: #a1a1aa; --faint: #8b8b94;
+    --edge: #8b8b94; --accent: #f4f4f5; --accent-ink: #f4f4f5; --accent-soft: rgba(244, 244, 245, .14);
+    --produz: #afa9ec; --produz-ink: #cecbf6; --builder: #ef9f27; --builder-ink: #fac775;
+    --revisa: #5dcaa5; --revisa-ink: #9fe1cb; --lente: #ed93b1; --lente-ink: #f4c0d1;
+    --warn: #f0a85b; --warn-soft: rgba(240, 168, 91, .1);
+    --sh: 0 1px 2px rgba(0, 0, 0, .5);
+    --sh-up: 0 2px 4px rgba(0, 0, 0, .5), 0 12px 28px -8px rgba(0, 0, 0, .7);
+    --sh-panel: 0 2px 6px rgba(0, 0, 0, .5), 0 24px 56px -16px rgba(0, 0, 0, .8);
+    --sel: #3a3566;
+  }
+}
+:root[data-theme="dark"] {
+  --canvas: #0e0e10; --dots: #232326; --card: #17171a; --sunk: #1e1e22; --line: #29292e; --line-2: #3a3a40;
+  --ink: #f4f4f5; --text: #e4e4e7; --muted: #a1a1aa; --faint: #8b8b94;
+  --edge: #8b8b94; --accent: #f4f4f5; --accent-ink: #f4f4f5; --accent-soft: rgba(244, 244, 245, .14);
+  --produz: #afa9ec; --produz-ink: #cecbf6; --builder: #ef9f27; --builder-ink: #fac775;
+  --revisa: #5dcaa5; --revisa-ink: #9fe1cb; --lente: #ed93b1; --lente-ink: #f4c0d1;
+  --warn: #f0a85b; --warn-soft: rgba(240, 168, 91, .1);
+  --sh: 0 1px 2px rgba(0, 0, 0, .5);
+  --sh-up: 0 2px 4px rgba(0, 0, 0, .5), 0 12px 28px -8px rgba(0, 0, 0, .7);
+  --sh-panel: 0 2px 6px rgba(0, 0, 0, .5), 0 24px 56px -16px rgba(0, 0, 0, .8);
+  --sel: #3a3566;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--canvas); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01";
+}
+::selection { background: var(--sel); color: var(--ink); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+#app { height: 100%; display: flex; flex-direction: column; }
+.carregando { margin: auto; color: var(--muted); padding: 24px; text-align: center; }
+.carregando.erro { color: var(--warn); max-width: 420px; }
+.defs { position: absolute; width: 0; height: 0; }
+.ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* os quatro cantos seguem um tamanho só: cartão de 36 px de altura, controles de 28 px, a 12 px da borda */
+.topo {
+  position: absolute; top: 12px; left: 12px; right: 12px; z-index: 6;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; pointer-events: none;
+}
+.flut { pointer-events: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--sh); }
+.projeto { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px 0 3px; min-width: 0; }
+.projeto > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ic-projeto {
+  width: 28px; height: 28px; border-radius: 7px; flex: none; display: grid; place-items: center;
+  background: var(--ink); color: var(--card);
+}
+.ic-projeto svg { width: 20px; height: 20px; }
+.marca-svg .m-ligas { fill: none; stroke: var(--card); stroke-opacity: .45; stroke-width: 1.3; stroke-linecap: round; }
+.marca-svg .m-ponta { fill: var(--card); }
+.marca-svg .m-produz { fill: color-mix(in srgb, var(--produz) 60%, var(--card)); }
+.marca-svg .m-revisa { fill: color-mix(in srgb, var(--revisa) 60%, var(--card)); }
+.marca-svg .m-lente { fill: color-mix(in srgb, var(--lente) 60%, var(--card)); }
+.marca-svg .m-builder { fill: color-mix(in srgb, var(--builder) 60%, var(--card)); }
+.projeto h1 {
+  margin: 0; display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap;
+  font-size: 14px; line-height: 1; font-weight: 650; color: var(--ink); letter-spacing: -.01em;
+}
+.projeto h1 .skill { font-weight: 550; color: var(--muted); }
+.projeto h1 .proj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.projeto h1 .sep { width: 3px; height: 3px; border-radius: 50%; flex: none; background: var(--faint); }
+.fatos { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.fatos li {
+  display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: 6px; white-space: nowrap;
+  font-size: 11.5px; line-height: 20px; color: var(--muted); background: var(--sunk); font-variant-numeric: tabular-nums;
+}
+.fatos .ico { width: 13px; height: 13px; color: var(--faint); }
+.acoes { display: flex; gap: 4px; align-items: center; height: 36px; padding: 0 3px; }
+.bt {
+  flex: none; white-space: nowrap; height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--card);
+  cursor: pointer; font-size: 12.5px; font-weight: 550; color: var(--text);
+  display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s, color .15s;
+}
+.bt:hover { background: var(--sunk); }
+.bt:active { transform: translateY(.5px); }
+.bt-sim { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.bt-sim:hover { background: var(--ink); opacity: .88; }
+.bt-ico { width: 28px; padding: 0; justify-content: center; color: var(--muted); }
+.bt-ico:hover { color: var(--ink); }
+
+/* palco e React Flow */
+.palco { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-color: var(--dots);
+  opacity: 0; transition: opacity .3s ease-out;
+}
+.react-flow.pronto { opacity: 1; }
+.react-flow__node:focus-visible .cartao:not(.passo-no), .react-flow__node:focus-visible .pilula { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* rodapé: a legenda das cores e a data no canto esquerdo, a coluna do zoom no direito,
+   espelhando o topo (identidade à esquerda, ações à direita) */
+.rodape { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 6; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
+.rodape .info { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; }
+.chave { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.chave li { display: inline-flex; align-items: center; gap: 6px; }
+.chave i { width: 16px; height: 10px; border-radius: 3px; border: 1px solid var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--card)); }
+.chave .k-lente i { border-style: dashed; }
+.rodape .data { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rodape .data .ico { width: 13px; height: 13px; color: var(--faint); }
+.divisa { width: 1px; align-self: stretch; margin: 4px 0; background: var(--line); }
+.zoom { display: flex; flex-direction: column; gap: 2px; padding: 3px; margin-left: auto; }
+.zoom .bt { width: 28px; padding: 0; border: 0; justify-content: center; color: var(--muted); background: none; }
+.zoom .bt:hover { background: var(--sunk); color: var(--ink); }
+.zoom .bt:focus-visible { outline-offset: 0; }
+
+/* nós: cada tipo de agent com a sua cor e o seu ícone; início, fim e decisões são pílulas */
+.cartao, .painel { --ac: var(--ink); --ac-ink: var(--ink); --tinta: color-mix(in srgb, var(--ac) 13%, var(--card)); }
+.cor-produz { --ac: var(--produz); --ac-ink: var(--produz-ink); }
+.cor-builder { --ac: var(--builder); --ac-ink: var(--builder-ink); }
+.cor-revisa { --ac: var(--revisa); --ac-ink: var(--revisa-ink); }
+.cor-lente { --ac: var(--lente); --ac-ink: var(--lente-ink); }
+.cartao {
+  width: 340px; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 14px 16px 11px; box-shadow: var(--sh); position: relative; cursor: pointer;
+  display: flex; flex-direction: column; gap: 11px;
+  transition: box-shadow .2s ease-out, opacity .25s ease-out, border-color .2s ease-out;
+}
+.cartao:hover { box-shadow: var(--sh-up); border-color: color-mix(in srgb, var(--ac) 40%, var(--line)); }
+.cartao.t-lente { border: 1px dashed color-mix(in srgb, var(--ac) 60%, var(--line)); background: color-mix(in srgb, var(--ac) 3%, var(--card)); }
+.cartao.sel:not(.passo-no), .cartao.aceso:not(.passo-no) {
+  border: 1px solid var(--ac); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac) 20%, transparent), var(--sh-up);
+}
+.cab { display: flex; gap: 11px; align-items: center; }
+.cab > div { min-width: 0; }
+.ic {
+  width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center;
+  background: var(--tinta); color: var(--ac-ink);
+}
+/* o rosto do agent: pisca e olha para o fluxo; na simulação, quem trabalha olha de um lado para o outro
+   e quem terminou fecha os olhos */
+.rosto svg { width: 30px; height: 30px; overflow: visible; }
+/* o bot sai pela borda de cima do cartão; o nome fica ao lado dele */
+.cab { position: relative; min-height: 30px; padding-left: 72px; }
+.cab .rosto {
+  position: absolute; left: -2px; top: -46px; width: 62px; height: 62px; border-radius: 17px;
+  border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); box-shadow: var(--sh);
+}
+.cab .rosto svg { width: 50px; height: 50px; }
+.rosto .pup { translate: var(--ox, 0px) var(--oy, 0px); transition: translate .12s ease-out; }
+/* a lente que a mudança não toca dorme: olhos fechados e um z subindo */
+.zz { display: none; position: absolute; left: 58px; top: -50px; font-size: 13px; font-weight: 700; color: var(--ac-ink); pointer-events: none; }
+.cartao.dorme { opacity: .8; }
+.cartao.dorme .zz { display: block; animation: zz 2.4s ease-in-out infinite; }
+.cartao.dorme .rosto .olhos { animation: none; transform: scaleY(.15); }
+@keyframes zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -12px); } }
+.rosto .ch { fill: currentColor; }
+.rosto .tr { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* cada bot pisca no seu ritmo, alguns com piscada dupla; ao receber o mouse, pisca na hora */
+.rosto .olhos {
+  transform-box: fill-box; transform-origin: center;
+  animation: pisca var(--ritmo, 4s) infinite; animation-delay: calc(var(--atraso, 0s) * -1);
+}
+.rosto.duplo .olhos { animation-name: pisca-duplo; }
+.cartao:not(.feito):not(.dorme):hover .rosto .olhos { animation: pisca-um .32s ease-in-out; }
+.rosto .pup { animation: olha 7s ease-in-out infinite; animation-delay: calc(var(--atraso, 0s) * -1); }
+/* uma piscada natural dura cerca de 150 ms */
+@keyframes pisca { 0%, 94%, 100% { transform: scaleY(1); } 96%, 97% { transform: scaleY(.06); } }
+@keyframes pisca-duplo { 0%, 87%, 91%, 94%, 100% { transform: scaleY(1); } 89%, 89.5% { transform: scaleY(.06); } 96%, 96.5% { transform: scaleY(.06); } }
+@keyframes pisca-um { 0%, 100% { transform: scaleY(1); } 40%, 60% { transform: scaleY(.06); } }
+@keyframes olha { 0%, 45%, 100% { transform: translate(0, 0); } 55%, 75% { transform: translate(0, 1.4px); } }
+.cartao.aceso .rosto .pup { animation: trabalha .9s ease-in-out infinite; }
+@keyframes trabalha { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+.cartao.feito .rosto .olhos { animation: none; transform: scaleY(.15); }
+.nome { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); line-height: 1.25; letter-spacing: -.01em; }
+.tag {
+  display: inline-block; margin-top: 3px; padding: 0 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 550; line-height: 1.6; background: var(--tinta); color: var(--ac-ink);
+}
+.faz {
+  margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* a fala: o agent se apresenta num balão que sai do rosto; na simulação, quem trabalha "digita" */
+.fala {
+  position: relative; margin: 4px 0 0; padding: 9px 12px; border-radius: 12px; color: var(--text);
+  background: var(--card); border: 1px solid color-mix(in srgb, var(--ac) 40%, var(--line));
+}
+.fala::before {
+  content: ''; position: absolute; top: -6px; left: 26px; width: 10px; height: 10px; background: var(--card);
+  border-left: 1px solid color-mix(in srgb, var(--ac) 40%, var(--line)); border-top: 1px solid color-mix(in srgb, var(--ac) 40%, var(--line));
+  transform: rotate(45deg);
+}
+.fala span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; line-height: 1.45; }
+.cartao.aceso .fala span::after {
+  content: ''; display: inline-block; width: 1.5px; height: 1.05em; margin-left: 2px; vertical-align: -2px;
+  background: currentColor; animation: cursor 1s steps(1) infinite;
+}
+@keyframes cursor { 50% { opacity: 0; } }
+.quando { margin: 0; padding: 7px 10px; border-radius: 9px; font-size: 12.5px; line-height: 1.4; background: var(--tinta); color: var(--ac-ink); }
+.quando b { font-weight: 650; }
+.rot { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.lista li {
+  position: relative; padding-left: 13px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.lista li::before {
+  content: ''; position: absolute; left: 1px; top: .55em; width: 5px; height: 5px; border-radius: 50%;
+  background: color-mix(in srgb, var(--ac) 75%, transparent);
+}
+.lista li.mais { color: var(--faint); }
+.lista li.mais::before { display: none; }
+.chips-c { display: flex; flex-wrap: wrap; gap: 4px; }
+.sk {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11.5px; line-height: 1.7; padding: 0 7px; border-radius: 6px; background: var(--sunk); color: var(--text);
+}
+.sk.rede { background: var(--warn-soft); color: var(--warn); font-weight: 550; }
+.sk.mais { background: none; color: var(--faint); padding: 0 3px; }
+.rod {
+  display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.rod .ver { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--ac-ink); }
+.rod .ver .ico { width: 13px; height: 13px; stroke-width: 2.2; }
+.cartao:hover .rod .ver { text-decoration: underline; text-underline-offset: 2px; }
+code {
+  font: 500 .92em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .05em .35em; border-radius: 4px;
+  background: var(--sunk); color: var(--ink); overflow-wrap: anywhere;
+}
+
+.passo-no {
+  width: 340px; flex-direction: row; align-items: center; justify-content: center; cursor: pointer; background: none; border: 0; padding: 0;
+  box-shadow: none; transition: opacity .25s ease-out;
+}
+.passo-no:hover { box-shadow: none; }
+.pilula {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 16px; border-radius: 999px;
+  font-size: 13px; font-weight: 550; white-space: nowrap; transition: box-shadow .2s ease-out, border-color .2s, background .2s;
+}
+.t-voce .pilula { background: var(--ink); color: var(--card); }
+.t-decide .pilula { background: var(--card); color: var(--text); border: 1px solid var(--line-2); }
+.passo-no:hover .pilula { box-shadow: var(--sh-up); }
+.passo-no.sel .pilula { box-shadow: 0 0 0 3px var(--accent-soft); }
+.t-decide.sel .pilula { border-color: var(--ink); }
+
+/* estados: simulação e foco */
+.ok {
+  position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: 50%;
+  display: none; place-items: center; color: var(--card); background: var(--ink); box-shadow: 0 0 0 3px var(--canvas);
+}
+.ok svg { width: 12px; height: 12px; stroke-width: 2.5; }
+.cartao.feito .ok { display: grid; }
+.passo-no.aceso .pilula { box-shadow: 0 0 0 4px var(--accent-soft); }
+.t-decide.aceso .pilula { border-color: var(--ink); color: var(--ink); }
+.cartao.apagado { opacity: .32; }
+.cartao.leve { opacity: .5; }
+.react-flow__handle { opacity: 0; width: 6px; height: 6px; min-width: 0; min-height: 0; border: 0; }
+
+/* arestas vivas: partículas correm devagar em repouso; no foco e na simulação, na cor do agent */
+.react-flow__edge-path { stroke: var(--edge); stroke-width: 1.5; transition: stroke .2s, stroke-width .2s; }
+.react-flow__edge { transition: opacity .25s; }
+.react-flow__edge-volta .react-flow__edge-path { stroke-dasharray: 5 5; animation: corre 1.4s linear infinite; }
+.f-ink { --fluxo: var(--accent); } .f-produz { --fluxo: var(--produz); } .f-builder { --fluxo: var(--builder); }
+.f-revisa { --fluxo: var(--revisa); } .f-lente { --fluxo: var(--lente); }
+.react-flow__edge.e-hl .react-flow__edge-path { stroke-dasharray: 6 6; animation: corre 1s linear infinite; }
+.react-flow__edge.e-hl .react-flow__edge-path,
+.react-flow__edge.e-feito .react-flow__edge-path { stroke: var(--fluxo); stroke-width: 1.75; }
+.react-flow__edge.e-sim .react-flow__edge-path { stroke: var(--fluxo); stroke-width: 2.25; stroke-dasharray: 6 6; animation: corre .6s linear infinite; }
+.react-flow__edge.e-feito { opacity: .6; }
+.react-flow__edge.e-dim { opacity: .25; }
+@keyframes corre { to { stroke-dashoffset: -12; } }
+.particula { fill: var(--faint); }
+.e-hl .particula, .e-sim .particula { fill: var(--fluxo); }
+.rotulo {
+  position: absolute; pointer-events: none; font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  padding: 2px 8px; border-radius: 6px; background: var(--canvas); color: var(--muted); transition: opacity .25s, color .2s;
+}
+.rotulo.volta { color: var(--faint); }
+.rotulo.e-hl, .rotulo.e-sim { color: var(--accent-ink); }
+.rotulo.e-dim { opacity: .35; }
+
+/* painel do agent: o mesmo cabeçalho, rótulos, marcadores e chips do cartão */
+.painel {
+  position: absolute; top: 56px; right: 12px; bottom: 116px; width: min(400px, calc(100% - 24px)); z-index: 10;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh-panel);
+  transform: translateX(calc(100% + 24px)); visibility: hidden;
+  transition: transform .32s cubic-bezier(.16, 1, .3, 1), visibility 0s .32s;
+}
+.painel.aberto { transform: none; visibility: visible; transition: transform .32s cubic-bezier(.16, 1, .3, 1); }
+.p-cab { display: flex; gap: 12px; align-items: center; padding: 16px 14px 16px 18px; border-bottom: 1px solid var(--line); }
+.p-cab > div { min-width: 0; }
+.p-cab .ic { width: 52px; height: 52px; border-radius: 14px; }
+.p-cab .rosto svg { width: 46px; height: 46px; }
+.p-cab h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; color: var(--ink); letter-spacing: -.015em; }
+.p-cab .tag { margin-top: 4px; font-size: 12px; }
+.fechar {
+  margin-left: auto; align-self: flex-start; flex: none; width: 30px; height: 30px; border-radius: 8px; border: 0; background: none;
+  cursor: pointer; color: var(--muted); display: grid; place-items: center;
+}
+.fechar:hover { background: var(--sunk); color: var(--ink); }
+.p-corpo { overflow-y: auto; padding: 2px 18px 24px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.p-corpo section { padding-top: 18px; }
+.p-corpo .rot { font-size: 12px; margin-bottom: 7px; }
+.p-corpo p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.p-corpo .lead { font-size: 14.5px; }
+.p-corpo .quando { font-size: 13.5px; padding: 10px 12px; color: var(--ac-ink); }
+.p-corpo .lista { font-size: 13.5px; line-height: 1.5; gap: 6px; color: var(--text); }
+.p-corpo .lista li { display: block; padding-left: 15px; }
+.p-corpo .lista li::before { top: .62em; }
+.ficha {
+  display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 18px 0 0; padding: 10px 12px;
+  border-radius: 10px; background: var(--sunk); font-size: 13px;
+}
+.ficha dt { color: var(--muted); }
+.ficha dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.p-corpo .chips-c { gap: 6px; }
+.p-corpo .sk { font-size: 12.5px; padding: 1px 9px; white-space: normal; }
+.sk.cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.p-corpo .nota-rede { margin-top: 8px; font-size: 12.5px; color: var(--warn); }
+.p-corpo .vazio { color: var(--faint); }
+details { margin-top: 20px; border-top: 1px solid var(--line); }
+details + details { margin-top: 0; }
+summary {
+  cursor: pointer; padding: 13px 0; font-weight: 600; font-size: 13px; color: var(--ink);
+  display: flex; align-items: center; gap: 8px; list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+summary .ico { color: var(--faint); transition: transform .2s ease-out; width: 14px; height: 14px; }
+details[open] summary .ico { transform: rotate(90deg); }
+summary span { margin-left: auto; font-size: 12px; color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
+details ol { margin: 0; padding: 0 0 14px 20px; display: grid; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--text); }
+details li::marker { color: var(--ac-ink); font-weight: 600; font-size: 12px; }
+.liga { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.liga > span { font-size: 12.5px; color: var(--muted); min-width: 92px; }
+.chip-no {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 3px 10px 3px 8px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); transition: border-color .15s, background .15s;
+}
+.chip-no:hover { border-color: var(--line-2); background: var(--sunk); }
+.ponto { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink); }
+.ponto[class*="cor-"] { background: var(--ac); }
+
+/* legenda da simulação */
+.passo {
+  position: absolute; left: 50%; bottom: 58px; z-index: 8; width: min(520px, calc(100% - 24px));
+  transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh-panel);
+  padding: 14px 16px 12px 18px; transition: transform .3s cubic-bezier(.16, 1, .3, 1), opacity .2s; overflow: hidden;
+}
+.passo.on { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+@media (min-width: 721px) { .palco:has(.painel.aberto) .passo { left: calc((100% - 424px) / 2); width: min(520px, calc(100% - 448px)); } }
+.passo-topo { display: flex; align-items: center; gap: 12px; }
+.passo-num { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pontos { display: flex; gap: 4px; }
+.pontos i { width: 14px; height: 3px; border-radius: 3px; background: var(--line); transition: background .25s; }
+.pontos i.f { background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pontos i.a { background: var(--accent); }
+.passo p { margin: 6px 0 12px; font-size: 15px; font-weight: 500; color: var(--ink); line-height: 1.45; }
+.passo-bts { display: flex; gap: 6px; align-items: center; }
+.passo-bts button {
+  height: 30px; min-width: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--card); cursor: pointer; font-size: 13px; font-weight: 550; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.passo-bts button:hover:not(:disabled) { background: var(--sunk); }
+.passo-bts button:disabled { opacity: .35; cursor: default; }
+.passo-bts .fim { margin-left: auto; border-color: transparent; color: var(--muted); }
+.barra { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 100%; transform-origin: left; animation: enche var(--dur) linear forwards; }
+@keyframes enche { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (max-width: 720px) {
+  .topo { top: 8px; left: 8px; right: 8px; gap: 8px; }
+  .fatos { display: none; }
+  .longo, .rot-bt { display: none; }
+  .bt-sim { width: 28px; padding: 0; justify-content: center; }
+  .painel {
+    top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 74%;
+    transform: translateY(calc(100% + 16px));
+  }
+  .passo { left: 8px; right: 52px; bottom: 8px; width: auto; transform: translateY(12px); }
+  .passo.on { transform: none; }
+  .rodape { left: 8px; right: 8px; bottom: 8px; }
+  .rodape .longo { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .particula { display: none; }
+  .rosto .olhos, .rosto .pup, .fala span::after, .zz { animation: none !important; }
+  .rosto .pup { transition: none; }
+  .react-flow__edge-path, .barra { animation: none !important; }
+  .painel, .passo, .cartao { transition: none; }
+}
+</style>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="seta" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--edge); fill: none; stroke-width: 1.5"/>
+  </marker>
+  <marker id="seta-ink" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--accent); fill: none; stroke-width: 1.5"/>
+  </marker>
+  <marker id="seta-produz" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--produz); fill: none; stroke-width: 1.5"/>
+  </marker>
+  <marker id="seta-builder" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--builder); fill: none; stroke-width: 1.5"/>
+  </marker>
+  <marker id="seta-revisa" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--revisa); fill: none; stroke-width: 1.5"/>
+  </marker>
+  <marker id="seta-lente" viewBox="-10 -10 20 20" markerWidth="11" markerHeight="11" orient="auto-start-reverse" refX="0" refY="0">
+    <polyline points="-5,-4 0,0 -5,4" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--lente); fill: none; stroke-width: 1.5"/>
+  </marker>
+</defs></svg>
+<div id="app"><div class="carregando">Carregando o fluxo do time…</div></div>
+<script type="application/json" id="dados">@@DADOS@@</script>
+<!-- o app só roda depois que o carregador, no fim da página, põe a biblioteca no lugar -->
+<script type="text/plain" id="codigo">
+import React, { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ReactFlow, ReactFlowProvider, Background, BackgroundVariant,
+  Handle, Position, BaseEdge, EdgeLabelRenderer, getBezierPath,
+  useNodes, useNodesState, useNodesInitialized, useReactFlow, useStoreApi,
+} from '@xyflow/react';
+import htm from 'htm';
+
+const html = htm.bind(React.createElement);
+const DATA = JSON.parse(document.getElementById('dados').textContent);
+document.title = `Time · ${DATA.projeto}`;
+const SIM = DATA.simulacao || [];
+const POR_ID = Object.fromEntries(DATA.nos.map((n) => [n.id, n]));
+const ROTULO_TIPO = { voce: 'você', produz: 'produz', decide: 'decisão do laço', revisa: 'revisa, só lê', lente: 'lente, só lê', aceite: 'usa a feature pronta' };
+const PILULA = new Set(['voce', 'decide']);
+const PASSO_MS = 2800;
+const REDUZ = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const anim = (ms) => (REDUZ ? 0 : ms); // com menos movimento, a câmera pula em vez de deslizar
+const CELULAR = 720; // até esta largura, numa tela de toque, a página abre no primeiro cartão, com zoom de leitura
+// o toque separa o celular do painel estreito do app, que tem mouse e abre no fluxo inteiro
+const TOQUE = matchMedia('(pointer: coarse)');
+const VOLTA = 72; // a volta passa à esquerda dos cartões
+const PERTO = 1.2; // zoom do cartão clicado, ao lado do painel
+
+// ícones desenhados, um traço só
+const P = {
+  play: 'M7 4.5v15l12-7.5z', pausa: 'M8 5v14M16 5v14', parar: 'M6 6h12v12H6z',
+  sol: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  lua: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  mais: 'M12 5v14M5 12h14', menos: 'M5 12h14', ajustar: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  x: 'M6 6l12 12M18 6 6 18', esq: 'M15 6l-6 6 6 6', dir: 'M9 6l6 6-6 6', check: 'M5 12.5l4.5 4.5L19 7.5',
+  brilho: 'M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9zM19 16v4M17 18h4',
+  time: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 6h6M7.4 8.6l3.2 6.8M16.6 8.6l-3.2 6.8',
+  pessoas: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3 2.6 3 5.2',
+  relogio: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7.5V12l3 2',
+};
+// a marca: o fluxo do time em miniatura, um passo que se abre em três agents e volta a um
+const Marca = () => html`
+  <svg className="marca-svg" viewBox="0 0 24 24" aria-hidden="true">
+    <path className="m-ligas" d="M12 5 5.5 12M12 5v7M12 5l6.5 7M5.5 12 12 19M12 12v7M18.5 12 12 19" />
+    <circle className="m-ponta" cx="12" cy="5" r="2.4" />
+    <circle className="m-produz" cx="5.5" cy="12" r="2.2" />
+    <circle className="m-revisa" cx="12" cy="12" r="2.2" />
+    <circle className="m-lente" cx="18.5" cy="12" r="2.2" />
+    <circle className="m-builder" cx="12" cy="19" r="2.4" />
+  </svg>`;
+const Ico = ({ n, cls = 'ico' }) => html`<svg className=${cls} viewBox="0 0 24 24" aria-hidden="true"><path d=${P[n]} /></svg>`;
+
+// a cor de cada agent sai do tipo; o builder tem a dele
+// o aceite usa a cor de quem revisa: ele também confere, só que pelo uso
+const cor = (n) => (n.id === 'builder' ? 'builder' : n.tipo === 'aceite' ? 'revisa' : n.tipo);
+
+// o rosto de cada agent: o spec-writer pensa (sobrancelha erguida), o builder se concentra (testa franzida),
+// o revisor de código usa óculos, o de testes sorri com um visto, e a lente é um monóculo
+const OLHOS = html`<g className="olhos"><g className="pup"><ellipse className="ch" cx="13.5" cy="17" rx="2.4" ry="3" /><ellipse className="ch" cx="22.5" cy="17" rx="2.4" ry="3" /></g></g>`;
+const ROSTOS = {
+  escritor: html`<${Fragment}><path className="tr" d="M20.5 11.5q2.8-2 5.5 0" />${OLHOS}<path className="tr" d="M14.5 23.5q3.5 2.6 7 0" /></${Fragment}>`,
+  builder: html`<${Fragment}><path className="tr" d="M10 11.5l5 1.5M26 11.5l-5 1.5" />${OLHOS}<path className="tr" d="M14 24.5h8" /></${Fragment}>`,
+  oculos: html`<${Fragment}><circle className="tr" cx="13" cy="17" r="4.6" /><circle className="tr" cx="23" cy="17" r="4.6" /><path className="tr" d="M17.6 17h.8" />
+    <g className="olhos"><g className="pup"><circle className="ch" cx="13" cy="17.4" r="1.8" /><circle className="ch" cx="23" cy="17.4" r="1.8" /></g></g><path className="tr" d="M15 25.2q3 1.6 6 0" /></${Fragment}>`,
+  testes: html`<${Fragment}>${OLHOS}<path className="tr" d="M14 23.5l3 2.6 5.2-5" /></${Fragment}>`,
+  lente: html`<${Fragment}><circle className="tr" cx="18" cy="16" r="7" /><g className="olhos"><g className="pup"><circle className="ch" cx="18" cy="16.5" r="3" /></g></g><path className="tr" d="M23 21.2l4 4" /></${Fragment}>`,
+};
+// a fala do agent, em primeira pessoa: o `fala` do team.json; sem ele, o "faz" com o verbo que abre cada frase
+// passado para a primeira pessoa (Revisa → Eu reviso)
+// ponytail: um segundo verbo na mesma frase fica na terceira pessoa; o jeito certo é o `fala`, que o show escreve
+const IRREGULAR = {
+  confere: 'confiro', segue: 'sigo', consegue: 'consigo', serve: 'sirvo', pede: 'peço', mede: 'meço', faz: 'faço', diz: 'digo',
+  traz: 'trago', vê: 'vejo', lê: 'leio', é: 'sou', tem: 'tenho', vem: 'venho', põe: 'ponho', vai: 'vou', ouve: 'ouço', pode: 'posso',
+  sabe: 'sei', perde: 'perco', dorme: 'durmo', cobre: 'cubro', descobre: 'descubro', sobe: 'subo', foge: 'fujo',
+};
+// terminações que mudam a escrita na primeira pessoa: protege → protejo, reconhece → reconheço, sugere → sugiro, distingue → distingo
+const TERMINACOES = [[/ge$/, 'jo'], [/ce$/, 'ço'], [/ere$/, 'iro'], [/gue$/, 'go']];
+// palavras que abrem frase mas não são verbo: a frase fica como está
+const NAO_VERBO = new Set(['nunca', 'sempre', 'antes', 'depois', 'quando', 'se', 'para', 'só', 'também', 'já', 'ainda', 'apenas', 'cada', 'toda', 'todo', 'nada', 'esta', 'essa', 'uma']);
+const primeira = (v) => {
+  const p = v.toLowerCase();
+  if (NAO_VERBO.has(p)) return null;
+  // só as chaves do próprio objeto: "constructor" ou "tostring" não são verbos daqui
+  if (Object.prototype.hasOwnProperty.call(IRREGULAR, p)) return IRREGULAR[p];
+  if (!/^[a-zà-ú]+[ae]$/.test(p)) return null;
+  const t = TERMINACOES.find(([re]) => re.test(p));
+  return t ? p.replace(t[0], t[1]) : `${p.slice(0, -1)}o`;
+};
+function falaDe(n) {
+  if (n.fala) return n.fala;
+  if (n.tipo === 'lente' && n.quando) return `Eu entro quando ${n.quando}`;
+  return ((n.papel || '').match(/(?:[^.]|\.(?=\S))+\.?/g) || []).map((f) => f.trim()).filter(Boolean).map((f, i) => {
+    const [v, ...resto] = f.split(' '), p = primeira(v);
+    if (!p) return f;
+    return [i === 0 ? `Eu ${p}` : p[0].toUpperCase() + p.slice(1), ...resto].join(' ');
+  }).join(' ');
+}
+
+const QUAL_ROSTO = { 'spec-writer': 'escritor', builder: 'builder', 'revisor-codigo': 'oculos', 'revisor-testes': 'testes' };
+// cada rosto pisca num momento diferente
+const ATRASO = Object.fromEntries(DATA.nos.map((n, i) => [n.id, `${((i * 1.7) % 5).toFixed(1)}s`]));
+const RITMO_PISCA = Object.fromEntries(DATA.nos.map((n, i) => [n.id, `${(3.4 + ((i * 0.9) % 2.4)).toFixed(1)}s`]));
+const Rosto = ({ n }) => html`
+  <span className=${`ic rosto${DATA.nos.indexOf(n) % 2 ? ' duplo' : ''}`} aria-hidden="true" style=${{ '--atraso': ATRASO[n.id], '--ritmo': RITMO_PISCA[n.id] }}>
+    <svg viewBox="0 0 36 36">${ROSTOS[QUAL_ROSTO[n.id] || (n.tipo === 'lente' ? 'lente' : 'escritor')]}</svg>
+  </span>`;
+const contar = (lista, um, varios) => (lista?.length ? `${lista.length} ${lista.length === 1 ? um : varios}` : '');
+
+// `trecho` vira <code>, como nos arquivos do time
+const cod = (s) => String(s).split('`').map((p, i) => (i % 2 ? html`<code key=${i}>${p}</code>` : p));
+const itens = (lista) => lista.map((c, i) => html`<li key=${i}>${cod(c)}</li>`);
+
+// ---------- arestas e layout, calculados dos dados ----------
+const ARESTAS = DATA.arestas.map(([s, t, rotulo, tipo], i) => {
+  const volta = tipo === 'loop';
+  return {
+    id: `${s}->${t}`, source: s, target: t,
+    ariaLabel: `${POR_ID[s].titulo} entrega para ${POR_ID[t].titulo}${rotulo ? ` (${rotulo})` : ''}`,
+    sourceHandle: volta ? 'vs' : 'b', targetHandle: volta ? 'vt' : 't',
+    type: volta ? 'volta' : 'fluxo',
+    data: { rotulo, volta, i },
+  };
+});
+const VOLTA_FONTES = new Set(ARESTAS.filter((a) => a.data.volta).map((a) => a.source));
+const VOLTA_ALVOS = new Set(ARESTAS.filter((a) => a.data.volta).map((a) => a.target));
+
+// rank = maior caminho desde a origem, ignorando as voltas
+function ranks() {
+  const r = Object.fromEntries(DATA.nos.map((n) => [n.id, 0]));
+  const ida = ARESTAS.filter((a) => !a.data.volta);
+  for (let k = 0; k < DATA.nos.length; k++) for (const a of ida) r[a.target] = Math.max(r[a.target], r[a.source] + 1);
+  return r;
+}
+const W = 340, GAP_X = 20, GAP_Y = 56;
+const SALTO = 32; // o rosto do agent sai 32 px pela borda de cima do cartão (.cab .rosto)
+const estimativa = (n) => (PILULA.has(n.tipo) ? 34 : 160);
+
+// cada linha centrada em x = 0, serve para qualquer número de lentes; os cartões de uma linha
+// ganham a altura do mais alto, para as setas que saem de baixo não passarem sob os vizinhos
+function layout(alturas = {}) {
+  const r = ranks(), linhas = [];
+  for (const n of DATA.nos) (linhas[r[n.id]] ||= []).push(n);
+  const pos = {}, alt = {};
+  let y = 0;
+  for (const linha of linhas) {
+    if (!linha) continue;
+    const largura = linha.length * W + (linha.length - 1) * GAP_X;
+    const h = Math.max(...linha.map((n) => alturas[n.id] || estimativa(n)));
+    const pilulas = linha.every((n) => PILULA.has(n.tipo));
+    linha.forEach((n, i) => { pos[n.id] = { x: -largura / 2 + i * (W + GAP_X), y }; alt[n.id] = h; });
+    y += h + (pilulas ? GAP_Y * 0.7 : GAP_Y);
+  }
+  return { pos, alt };
+}
+const NOS_INICIAIS = (() => {
+  const { pos } = layout();
+  return DATA.nos.map((n) => ({
+    id: n.id, type: 'agente', position: pos[n.id], data: { no: n }, ariaLabel: `${n.titulo}: ${n.sub}`,
+  }));
+})();
+
+// ---------- estado visual compartilhado com os nós ----------
+const Ctx = createContext({ estadoNo: () => '' });
+
+// as alças da volta ("não · volta"), na lateral esquerda de quem as tem
+const AlcasLado = ({ id }) => html`<${Fragment}>
+  ${VOLTA_ALVOS.has(id) && html`<${Handle} type="target" position=${Position.Left} id="vt" isConnectable=${false} />`}
+  ${VOLTA_FONTES.has(id) && html`<${Handle} type="source" position=${Position.Left} id="vs" isConnectable=${false} />`}
+</${Fragment}>`;
+
+// numa pílula, o nó tem 340 px para alinhar com os cartões, mas a pílula é menor e fica no meio:
+// as alças da volta vão dentro dela, para a seta sair da pílula, e não da borda do nó
+function Alcas({ id, lados = true }) {
+  return html`<${Fragment}>
+    <${Handle} type="target" position=${Position.Top} id="t" isConnectable=${false} />
+    <${Handle} type="source" position=${Position.Bottom} id="b" isConnectable=${false} />
+    ${lados && html`<${AlcasLado} id=${id} />`}
+  </${Fragment}>`;
+}
+
+function Cartao({ id, data, selected }) {
+  const n = data.no;
+  const { estadoNo } = useContext(Ctx);
+  const estado = `${estadoNo(id)}${selected ? ' sel' : ''}`;
+  if (PILULA.has(n.tipo)) {
+    return html`
+      <div className=${`cartao passo-no t-${n.tipo} ${estado}`}>
+        <${Alcas} id=${id} lados=${false} />
+        <span className="pilula"><${AlcasLado} id=${id} />${n.titulo}<span className="ok" aria-hidden="true"><${Ico} n="check" /></span></span>
+      </div>`;
+  }
+  // só o fundamental; o resto está no painel, a um clique
+  const contas = 'exigido' in n
+    ? contar(n.sempre_parar, 'regra de parada', 'regras de parada')
+    : [contar(n.regras, 'regra', 'regras'), n.tipo === 'lente' ? contar(n.checa, 'checagem', 'checagens') : contar(n.skills, 'skill', 'skills')].filter(Boolean).join(' · ');
+  const fala = falaDe(n);
+  return html`
+    <div className=${`cartao t-${n.tipo} cor-${cor(n)} ${estado}`} style=${data.alt ? { minHeight: data.alt } : undefined}>
+      <${Alcas} id=${id} />
+      <span className="ok" aria-hidden="true"><${Ico} n="check" /></span>
+      <div className="cab">
+        <${Rosto} n=${n} />
+        <span className="zz" aria-hidden="true">z</span>
+        <div><p className="nome">${n.titulo}</p><span className="tag">${estado.includes('dorme') ? 'dormindo: a mudança não toca nela' : n.sub}</span></div>
+      </div>
+      ${fala && html`<p className="fala"><span>${cod(fala)}</span></p>`}
+      <div className="rod">
+        ${contas && html`<span>${contas}</span>`}
+        <span className="ver">Ver tudo<${Ico} n="dir" /></span>
+      </div>
+    </div>`;
+}
+
+function Caminho({ id, path, lx, ly, markerEnd, data }) {
+  const st = data.estado;
+  return html`
+    <${Fragment}>
+      <${BaseEdge} id=${id} path=${path} markerEnd=${markerEnd} />
+      ${st !== 'dim' && st !== 'feito' && html`
+        <circle className="particula" r=${RITMO[st || 'base'].r}>
+          <animateMotion dur=${`${RITMO[st || 'base'].s}s`} begin=${`-${(data.i * 0.43) % RITMO[st || 'base'].s}s`} repeatCount="indefinite" path=${path} />
+        </circle>`}
+      ${data.rotulo && html`
+        <${EdgeLabelRenderer}>
+          <div className=${`rotulo nodrag nopan ${data.volta ? 'volta' : ''} e-${st || 'base'}`}
+               style=${{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}>${data.rotulo}</div>
+        </${EdgeLabelRenderer}>`}
+    </${Fragment}>`;
+}
+
+function ArestaFluxo(p) {
+  const [path, lx, ly] = getBezierPath({ ...p, curvature: 0.28 });
+  return html`<${Caminho} ...${p} path=${path} lx=${lx} ly=${ly} />`;
+}
+
+// volta de baixo para cima, contornando pela esquerda tudo o que fica entre a origem e o destino
+// ponytail: supõe que a volta sobe (origem abaixo do destino), que é o caso do laço
+function ArestaVolta(p) {
+  const { sourceX: sx, sourceY: sy, targetX: tx, targetY: ty } = p;
+  const nos = useNodes();
+  const topo = Math.min(sy, ty), base = Math.max(sy, ty);
+  const meio = nos.filter((n) => n.position.y < base && n.position.y + (n.measured?.height || 0) > topo);
+  const x = Math.min(sx, tx, ...meio.map((n) => n.position.x)) - 56;
+  const r = 16;
+  const path = `M ${sx} ${sy} L ${x + r} ${sy} Q ${x} ${sy} ${x} ${sy - r} L ${x} ${ty + r} Q ${x} ${ty} ${x + r} ${ty} L ${tx} ${ty}`;
+  return html`<${Caminho} ...${p} path=${path} lx=${(x + sx) / 2} ly=${sy} />`;
+}
+
+// partícula de cada estado da seta: raio e segundos por volta
+const RITMO = { base: { r: 2.5, s: 3 }, hl: { r: 3, s: 1.6 }, sim: { r: 4, s: 1 } };
+// a cor do fluxo numa seta: a do agent que ela toca (o destino primeiro); entre dois passos fixos, neutra
+const corDe = (id) => (PILULA.has(POR_ID[id].tipo) ? null : cor(POR_ID[id]));
+const corAresta = (a) => corDe(a.target) || corDe(a.source) || 'ink';
+
+const TIPOS_NO = { agente: Cartao };
+const TIPOS_ARESTA = { fluxo: ArestaFluxo, volta: ArestaVolta };
+
+// ---------- painel do agent ----------
+function PainelAgent({ id, aberto, onFechar, onIr }) {
+  const n = POR_ID[id];
+  if (!n) return html`<aside className="painel" aria-hidden="true"></aside>`;
+  const entra = ARESTAS.filter((a) => a.target === id);
+  const sai = ARESTAS.filter((a) => a.source === id);
+  const chipNo = (a, outro) => html`
+    <button key=${a.id} className="chip-no" onClick=${() => onIr(outro)}>
+      <i className=${`ponto${corDe(outro) ? ` cor-${corDe(outro)}` : ''}`} aria-hidden="true"></i>
+      ${POR_ID[outro].titulo}${a.data.rotulo ? ` · ${a.data.rotulo}` : ''}
+    </button>`;
+  const builder = 'exigido' in n;
+  return html`
+    <aside className=${`painel t-${n.tipo} cor-${cor(n)}${aberto ? ' aberto' : ''}`} aria-hidden=${!aberto} aria-label=${`Detalhes: ${n.titulo}`}>
+      <header className="p-cab">
+        ${!PILULA.has(n.tipo) && html`<${Rosto} n=${n} />`}
+        <div>
+          <h2>${n.titulo}</h2>
+          <span className="tag">${n.sub}</span>
+        </div>
+        <button className="fechar" onClick=${onFechar} aria-label="Fechar painel" title="Fechar"><${Ico} n="x" /></button>
+      </header>
+      <div className="p-corpo">
+        ${n.quando && html`<section><p className="quando"><b>Entra quando</b> ${cod(n.quando)}</p></section>`}
+        ${n.papel && html`<section><h3 className="rot">O que faz</h3><p className="lead">${cod(n.papel)}</p></section>`}
+        <dl className="ficha">
+          <dt>Tipo</dt><dd>${ROTULO_TIPO[n.tipo] || n.tipo}</dd>
+          ${n.modelo && html`<${Fragment}><dt>Modelo</dt><dd>${n.modelos || n.modelo}</dd></${Fragment}>`}
+          ${builder && html`<${Fragment}>
+            <dt>Exigido</dt><dd>${n.exigido ? 'exigido' : 'não exigido'}</dd>
+            <dt>Base</dt><dd><code>${n.base}</code></dd>
+            <dt>Allowlist</dt><dd>${n.allowlist ? 'sim' : 'não'}</dd>
+          </${Fragment}>`}
+        </dl>
+        ${n.cuida?.length > 0 && html`<section><h3 className="rot">Cuida de</h3><ul className="lista">${itens(n.cuida)}</ul></section>`}
+        ${n.como?.length > 0 && html`<section><h3 className="rot">Como usa o app</h3><ul className="lista">${itens(n.como)}</ul></section>`}
+        ${builder && html`<${Fragment}>
+          <section>
+            <h3 className="rot">${n.validar_final?.length ? 'Validar a cada rodada' : 'Validar'}</h3>
+            ${n.validar.length
+              ? html`<div className="chips-c">${n.validar.map((c) => html`<span key=${c} className="sk cmd">${c}</span>`)}</div>`
+              : html`<p className="vazio">Nenhum comando offline.</p>`}
+          </section>
+          ${n.validar_final?.length > 0 && html`<section>
+            <h3 className="rot">Validar no fim, uma vez</h3>
+            <div className="chips-c">${n.validar_final.map((c) => html`<span key=${c} className="sk cmd">${c}</span>`)}</div>
+          </section>`}
+          <section>
+            <h3 className="rot">Sempre para e pergunta antes de</h3>
+            ${n.sempre_parar.length ? html`<ul className="lista">${itens(n.sempre_parar)}</ul>` : html`<p className="vazio">Nada listado.</p>`}
+          </section>
+          <section>
+            <h3 className="rot">Modelo da sessão</h3>
+            <p>${n.exigido
+              ? 'Exigido: se a sessão estiver em outro modelo ou esforço, o laço para e pede a troca.'
+              : 'Não exigido: se a sessão estiver em outro modelo ou esforço, o laço avisa numa linha e segue assim, e a diferença vai ao resumo.'}</p>
+          </section>
+          <section>
+            <h3 className="rot">Base e permissões</h3>
+            <p>A base é <code>${n.base}</code>. ${n.allowlist
+              ? 'Com a allowlist, os testes e as leituras de git rodam sem pedir permissão.'
+              : 'Sem a allowlist, o Claude pede permissão a cada comando.'}</p>
+          </section>
+        </${Fragment}>`}
+        ${n.skills && html`
+          <section>
+            <h3 className="rot">Skills</h3>
+            ${n.skills.length
+              ? html`
+                <div className="chips-c">
+                  ${n.skills.map((s) => html`
+                    <span key=${s.n} className=${`sk${s.rede ? ' rede' : ''}`} title=${s.rede || undefined}>${s.n}${s.rede ? ' · rede' : ''}</span>`)}
+                </div>
+                ${n.skills.filter((s) => s.rede).map((s) => html`<p key=${s.n} className="nota-rede">${s.n} usa a rede: ${s.rede}</p>`)}`
+              : html`<p className="vazio">Nenhuma skill.</p>`}
+          </section>`}
+        ${n.responde && html`<section><h3 className="rot">Responde</h3><p>${cod(n.responde)}</p></section>`}
+        ${(entra.length > 0 || sai.length > 0) && html`
+          <section>
+            <h3 className="rot">No fluxo</h3>
+            ${entra.length > 0 && html`<div className="liga"><span>recebe de</span>${entra.map((a) => chipNo(a, a.source))}</div>`}
+            ${sai.length > 0 && html`<div className="liga"><span>entrega para</span>${sai.map((a) => chipNo(a, a.target))}</div>`}
+          </section>`}
+        ${n.checa?.length > 0 && html`
+          <details key=${`${id}-checa`} className="d-checa">
+            <summary><${Ico} n="dir" />O que checa <span>${n.checa.length}</span></summary>
+            <ol>${itens(n.checa)}</ol>
+          </details>`}
+        ${n.regras?.length > 0 && html`
+          <details key=${`${id}-regras`} className="d-regras">
+            <summary><${Ico} n="dir" />Regras e evidências <span>${n.regras.length}</span></summary>
+            <ol>${itens(n.regras)}</ol>
+          </details>`}
+      </div>
+    </aside>`;
+}
+
+// ---------- app ----------
+function temaInicial() {
+  try {
+    const t = localStorage.getItem('bwt-show-tema');
+    if (t === 'light' || t === 'dark') return t;
+  } catch {}
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function App() {
+  const rf = useReactFlow();
+  const [nodes, setNodes, onNodesChange] = useNodesState(NOS_INICIAIS);
+  const iniciado = useNodesInitialized();
+  const [pronto, setPronto] = useState(false);
+  const [tema, setTema] = useState(temaInicial);
+  const [painelId, setPainelId] = useState(null);
+  const [aberto, setAberto] = useState(false);
+  const [hover, setHover] = useState(null);
+  const [passo, setPasso] = useState(-1);
+  const [rodando, setRodando] = useState(false);
+
+  useEffect(() => { document.documentElement.dataset.theme = tema; }, [tema]);
+  const trocarTema = () => setTema((t) => {
+    const novo = t === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('bwt-show-tema', novo); } catch {}
+    return novo;
+  });
+
+  // textos de leitor de tela da React Flow em pt-BR (a 12.3.5 não tem prop para eles)
+  useEffect(() => {
+    for (const el of document.querySelectorAll('[id^="react-flow__node-desc"]')) el.textContent = 'Tecle Enter ou espaço para ver os detalhes. As setas do teclado movem o cartão.';
+    for (const el of document.querySelectorAll('[id^="react-flow__edge-desc"]')) el.textContent = 'As setas mostram quem entrega para quem.';
+  }, []);
+  // os olhos dos bots seguem o mouse e voltam ao centro quando ele sai da janela
+  useEffect(() => {
+    if (REDUZ) return;
+    let quadro = 0, px = null, py = null;
+    const mover = () => {
+      quadro = 0;
+      const rostos = [...document.querySelectorAll('.rosto')];
+      if (px === null) { for (const r of rostos) { r.style.removeProperty('--ox'); r.style.removeProperty('--oy'); } return; }
+      // lê todas as posições antes de escrever, para não recalcular o layout a cada rosto
+      const caixas = rostos.map((r) => r.getBoundingClientRect());
+      rostos.forEach((r, i) => {
+        const b = caixas[i], dx = px - (b.left + b.width / 2), dy = py - (b.top + b.height / 2);
+        const d = Math.hypot(dx, dy) || 1, m = Math.min(1.8, d / 60);
+        r.style.setProperty('--ox', `${((dx / d) * m).toFixed(2)}px`);
+        r.style.setProperty('--oy', `${((dy / d) * m).toFixed(2)}px`);
+      });
+    };
+    const pede = (e) => {
+      if (e && e.pointerType !== 'mouse') return; // no toque, os olhos ficariam presos no último ponto tocado
+      px = e?.clientX ?? null; py = e?.clientY ?? null;
+      if (!quadro) quadro = requestAnimationFrame(mover);
+    };
+    const sai = () => pede(null);
+    addEventListener('pointermove', pede);
+    document.documentElement.addEventListener('mouseleave', sai);
+    return () => { removeEventListener('pointermove', pede); document.documentElement.removeEventListener('mouseleave', sai); cancelAnimationFrame(quadro); };
+  }, []);
+
+  // e o aviso de quando um cartão se move pelo teclado, que a biblioteca escreve em inglês
+  const store = useStoreApi();
+  useEffect(() => store.subscribe((s) => {
+    const m = s.ariaLiveMessage?.match(/^Moved selected node (\w+)\. New position, x: (-?[\d.]+), y: (-?[\d.]+)/);
+    const lado = { up: 'cima', down: 'baixo', left: 'a esquerda', right: 'a direita' };
+    if (m) store.setState({ ariaLiveMessage: `Cartão movido para ${lado[m[1]] || m[1]}, posição x ${m[2]}, y ${m[3]}.` });
+  }), [store]);
+
+  // encaixa um retângulo do fluxo na área livre do palco: entre o topo e o rodapé e, se pedido,
+  // à esquerda do painel e acima da caixa da simulação
+  const encaixar = useCallback((b, { maxZoom = 1, folga = 12, painel = false, rodape = false, duration = 0 } = {}) => {
+    const palco = document.querySelector('.palco'), topo = document.querySelector('.topo');
+    const L = palco.clientWidth, A = palco.clientHeight;
+    const y0 = topo ? topo.offsetTop + topo.offsetHeight + 8 : 0;
+    const rod = document.querySelector('.rodape');
+    const info = rod?.querySelector('.info');
+    let y1 = rod ? rod.offsetTop + (info?.offsetParent ? info.offsetTop : 0) - 8 : A;
+    if (rodape) y1 = Math.min(y1, (document.querySelector('.passo')?.offsetTop ?? A) - 8);
+    const area = { x: 0, y: y0, w: L, h: y1 - y0 };
+    if (painel) area.w = L - (document.querySelector('.painel')?.offsetWidth || 0) - 16;
+    const zoom = Math.min(maxZoom, (area.w - 2 * folga) / b.width, (area.h - 2 * folga) / b.height);
+    rf.setViewport({
+      x: area.x + area.w / 2 - (b.x + b.width / 2) * zoom,
+      y: area.y + area.h / 2 - (b.y + b.height / 2) * zoom,
+      zoom,
+    }, { duration: anim(duration) });
+  }, [rf]);
+  // a caixa de um nó no fluxo; a de um agent inclui o rosto, que sai SALTO px acima do cartão
+  const caixa = (n) => {
+    const s = PILULA.has(n.data.no.tipo) ? 0 : SALTO;
+    return { x: n.position.x, y: n.position.y - s, width: n.measured?.width || W, height: (n.measured?.height || estimativa(n.data.no)) + s };
+  };
+  const uniao = (cs) => {
+    const x = Math.min(...cs.map((c) => c.x)), y = Math.min(...cs.map((c) => c.y));
+    return { x, y, width: Math.max(...cs.map((c) => c.x + c.width)) - x, height: Math.max(...cs.map((c) => c.y + c.height)) - y };
+  };
+
+  // o fluxo inteiro, o maior possível: usa a tela toda, sem faixa reservada para o topo e o rodapé,
+  // e só recua se um cartão, a seta de volta ou o rótulo dela fosse bater num dos cartões dos cantos
+  const verTudo = useCallback((duration = 0) => {
+    const palco = document.querySelector('.palco'), p = palco.getBoundingClientRect();
+    const L = palco.clientWidth, A = palco.clientHeight, M = 12, FOLGA_CANTO = 8;
+    const nos = rf.getNodes(), b0 = uniao(nos.map(caixa));
+    const b = { ...b0, x: b0.x - VOLTA, width: b0.width + VOLTA };
+    const caixas = nos.map(caixa);
+    const volta = ARESTAS.find((a) => a.data.volta);
+    if (volta) {
+      const ate = caixa(rf.getNode(volta.target)), de = caixa(rf.getNode(volta.source));
+      caixas.push({ x: b.x, y: ate.y + ate.height / 2, width: de.x - b.x, height: de.y + de.height / 2 - ate.y - ate.height / 2 + 12 });
+    }
+    const cantos = [...document.querySelectorAll('.topo .flut, .rodape .flut')].filter((e) => e.offsetParent)
+      .map((e) => { const r = e.getBoundingClientRect(); return { l: r.left - p.left, t: r.top - p.top, r: r.right - p.left, b: r.bottom - p.top }; });
+    const vista = (zoom) => ({ zoom, x: L / 2 - (b.x + b.width / 2) * zoom, y: A / 2 - (b.y + b.height / 2) * zoom });
+    const livre = (v) => caixas.every((c) => {
+      const l = c.x * v.zoom + v.x, t = c.y * v.zoom + v.y, r = l + c.width * v.zoom, bb = t + c.height * v.zoom;
+      return cantos.every((k) => r <= k.l - FOLGA_CANTO || l >= k.r + FOLGA_CANTO || bb <= k.t - FOLGA_CANTO || t >= k.b + FOLGA_CANTO);
+    });
+    let zoom = Math.min(1, (L - 2 * M) / b.width, (A - 2 * M) / b.height);
+    while (zoom > 0.1 && !livre(vista(zoom))) zoom *= 0.98;
+    rf.setViewport(vista(zoom), { duration: anim(duration) });
+  }, [rf]);
+
+  // tela larga ou com mouse: o fluxo inteiro; celular: o primeiro cartão logo abaixo do topo, com zoom de leitura
+  const enquadrar = useCallback((duration = 0) => {
+    const palco = document.querySelector('.palco'), topo = document.querySelector('.topo');
+    const L = palco.clientWidth;
+    if (L > CELULAR || !TOQUE.matches) return verTudo(duration);
+    const n = rf.getNode(DATA.nos[0].id);
+    const zoom = Math.min(1.1, (L - 32) / W);
+    const y0 = (topo ? topo.offsetTop + topo.offsetHeight : 0) + 16;
+    rf.setViewport({ x: L / 2 - (n.position.x + W / 2) * zoom, y: y0 - n.position.y * zoom, zoom }, { duration: anim(duration) });
+  }, [rf, verTudo]);
+
+  // o cartão clicado: no centro da área livre ao lado do painel, mais perto; no celular, logo abaixo do topo
+  const focarNo = useCallback((id, duration = 500) => {
+    const n = rf.getNode(id);
+    if (!n) return;
+    const palco = document.querySelector('.palco'), topo = document.querySelector('.topo');
+    const L = palco.clientWidth, b = caixa(n);
+    if (L > CELULAR) return encaixar(b, { maxZoom: PERTO, folga: 40, painel: true, duration });
+    const zoom = Math.min(1, (L - 32) / b.width);
+    const y0 = (topo ? topo.offsetTop + topo.offsetHeight : 0) + 12;
+    rf.setViewport({ x: L / 2 - (b.x + b.width / 2) * zoom, y: y0 - b.y * zoom, zoom }, { duration: anim(duration) });
+  }, [rf, encaixar]);
+
+  // segunda passada do layout com as alturas medidas de verdade
+  // tudo: mostra o fluxo inteiro, mesmo menor, como o botão "Ajustar à tela"
+  const reorganizar = useCallback((animar, tudo) => {
+    const alturas = Object.fromEntries(rf.getNodes().map((n) => [n.id, n.measured?.height]));
+    const { pos, alt } = layout(alturas);
+    setNodes((ns) => ns.map((n) => ({ ...n, position: pos[n.id], data: { ...n.data, alt: alt[n.id] } })));
+    const duration = animar ? 450 : 0;
+    setTimeout(() => (tudo ? verTudo(duration) : enquadrar(duration)), 60);
+  }, [rf, setNodes, verTudo, enquadrar]);
+  useEffect(() => {
+    if (iniciado && !pronto) { reorganizar(false); setTimeout(() => setPronto(true), 80); }
+  }, [iniciado, pronto, reorganizar]);
+  useEffect(() => { const t = setTimeout(() => setPronto(true), 2500); return () => clearTimeout(t); }, []);
+
+  // a vista de antes do primeiro clique: fechar o painel volta para ela
+  const vistaAntes = useRef(null);
+  const abrir = useCallback((id) => {
+    if (!vistaAntes.current) vistaAntes.current = rf.getViewport();
+    setPainelId(id); setAberto(true);
+    setNodes((ns) => ns.map((n) => (n.selected !== (n.id === id) ? { ...n, selected: n.id === id } : n)));
+    focarNo(id);
+  }, [rf, focarNo, setNodes]);
+  const desmarcar = useCallback(() => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n))), [setNodes]);
+  const fechar = useCallback(() => {
+    setAberto(false); desmarcar();
+    if (vistaAntes.current) { rf.setViewport(vistaAntes.current, { duration: anim(450) }); vistaAntes.current = null; }
+  }, [rf, desmarcar]);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') fechar(); };
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [fechar]);
+
+  // simulação
+  const simular = () => { vistaAntes.current = null; fechar(); setPasso(0); setRodando(true); };
+  const parar = () => { setRodando(false); setPasso(-1); enquadrar(500); };
+  const irPara = (i) => { setRodando(false); setPasso(Math.max(0, Math.min(SIM.length - 1, i))); };
+  useEffect(() => {
+    if (!rodando) return;
+    if (passo >= SIM.length - 1) { const t = setTimeout(() => setRodando(false), PASSO_MS); return () => clearTimeout(t); }
+    const t = setTimeout(() => setPasso((p) => p + 1), PASSO_MS);
+    return () => clearTimeout(t);
+  }, [rodando, passo]);
+  const focarPasso = useCallback((i, duration = 650) => {
+    const ids = new Set(SIM[i].nos);
+    for (const [a] of SIM[i].via || []) ids.add(a);
+    const b = uniao([...ids].map((id) => rf.getNode(id)).filter(Boolean).map(caixa));
+    encaixar(b, { maxZoom: 1, folga: 48, rodape: true, duration });
+  }, [rf, encaixar]);
+  useEffect(() => { if (passo >= 0) focarPasso(passo); }, [passo, focarPasso]);
+
+  // ajustar à tela também quando o palco muda de tamanho. O ResizeObserver, e não o evento resize: o painel do app
+  // muda de tamanho sem dispará-lo, e o fluxo ficaria enquadrado para a largura de antes, deslocado e cortado
+  useEffect(() => {
+    const palco = document.querySelector('.palco');
+    let t, tam = `${palco.clientWidth}x${palco.clientHeight}`;
+    const ro = new ResizeObserver(() => {
+      const agora = `${palco.clientWidth}x${palco.clientHeight}`;
+      if (agora === tam || !palco.clientWidth || !palco.clientHeight) return; // escondido: enquadra quando voltar
+      tam = agora; clearTimeout(t);
+      t = setTimeout(() => (aberto ? focarNo(painelId, 300) : passo >= 0 ? focarPasso(passo, 300) : enquadrar(300)), 150);
+    });
+    ro.observe(palco);
+    return () => { clearTimeout(t); ro.disconnect(); };
+  }, [aberto, painelId, passo, focarNo, focarPasso, enquadrar]);
+
+  const sim = useMemo(() => {
+    if (passo < 0) return null;
+    const chave = ([a, b]) => `${a}->${b}`;
+    const antes = SIM.slice(0, passo);
+    return {
+      nos: new Set(SIM[passo].nos),
+      nosFeitos: new Set(antes.flatMap((s) => s.nos)),
+      via: new Set((SIM[passo].via || []).map(chave)),
+      viaFeita: new Set(antes.flatMap((s) => (s.via || []).map(chave))),
+      dormem: new Set(SIM.slice(0, passo + 1).flatMap((s) => s.dormem || [])),
+    };
+  }, [passo]);
+
+  const foco = hover || (aberto ? painelId : null);
+  const vizinhos = useMemo(() => {
+    if (!foco) return null;
+    const v = new Set([foco]);
+    for (const a of ARESTAS) { if (a.source === foco) v.add(a.target); if (a.target === foco) v.add(a.source); }
+    return v;
+  }, [foco]);
+
+  const estadoNo = useCallback((id) => {
+    if (sim) return sim.dormem.has(id) ? 'dorme' : sim.nos.has(id) ? 'aceso' : sim.nosFeitos.has(id) ? 'feito' : 'apagado';
+    if (vizinhos && !vizinhos.has(id)) return 'leve';
+    return '';
+  }, [sim, vizinhos]);
+
+  const edges = useMemo(() => ARESTAS.map((a) => {
+    let estado = '', fluxo = corAresta(a);
+    if (sim) estado = sim.via.has(a.id) ? 'sim' : sim.viaFeita.has(a.id) ? 'feito' : 'dim';
+    else if (foco) { estado = a.source === foco || a.target === foco ? 'hl' : 'dim'; fluxo = corDe(foco) || fluxo; }
+    const aceso = estado && estado !== 'dim';
+    return {
+      ...a, className: aceso ? `e-${estado} f-${fluxo}` : estado ? `e-${estado}` : '',
+      markerEnd: aceso ? `seta-${fluxo}` : 'seta',
+      data: { ...a.data, estado },
+    };
+  }), [sim, foco]);
+
+  const teclado = (e) => {
+    const id = e.target?.dataset?.id;
+    if ((e.key === 'Enter' || e.key === ' ') && id && POR_ID[id]) { e.preventDefault(); abrir(id); }
+  };
+  const F = DATA.fatos;
+  const CHAVE = [['produz', 'escreve a spec'], ['builder', 'implementa'], ['revisa', 'revisa'], ['lente', 'lente']]
+    .filter(([c]) => DATA.nos.some((n) => cor(n) === c));
+  const fim = passo === SIM.length - 1;
+
+  return html`
+    <${Ctx.Provider} value=${{ estadoNo }}>
+      <main className="palco">
+        <header className="topo">
+          <div className="flut projeto">
+            <span className="ic-projeto" aria-hidden="true"><${Marca} /></span>
+            <div>
+              <h1><span className="skill">Build with team</span><i className="sep" aria-hidden="true"></i><span className="proj">${DATA.projeto}</span></h1>
+              <ul className="fatos" aria-label="Resumo do time">
+                <li title="Agents do time"><${Ico} n="pessoas" />${F.agents} agents</li>
+                <li title="Ferramentas"><${Ico} n="brilho" />${F.ferramentas}</li>
+              </ul>
+            </div>
+          </div>
+          <div className="flut acoes">
+            ${SIM.length > 0 && html`
+              <button className="bt bt-sim" onClick=${() => (passo >= 0 ? parar() : simular())}
+                      aria-label=${passo >= 0 ? 'Parar a simulação' : 'Simular uma feature'}>
+                ${passo >= 0
+                  ? html`<${Ico} n="parar" /><span className="rot-bt">Parar a simulação</span>`
+                  : html`<${Ico} n="play" /><span className="rot-bt">Simular uma feature</span>`}
+              </button>`}
+            <button className="bt bt-ico bt-tema" onClick=${trocarTema}
+                    aria-label=${tema === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+                    title=${tema === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}><${Ico} n=${tema === 'dark' ? 'sol' : 'lua'} /></button>
+          </div>
+        </header>
+        <${ReactFlow}
+          nodes=${nodes} edges=${edges} onNodesChange=${onNodesChange}
+          nodeTypes=${TIPOS_NO} edgeTypes=${TIPOS_ARESTA} colorMode=${tema}
+          onNodeClick=${(e, n) => abrir(n.id)}
+          onNodeMouseEnter=${(e, n) => setHover(n.id)} onNodeMouseLeave=${() => setHover(null)}
+          onPaneClick=${fechar} onKeyDown=${teclado}
+          nodesConnectable=${false} edgesFocusable=${false} selectNodesOnDrag=${false} deleteKeyCode=${null}
+          minZoom=${0.1} maxZoom=${2} proOptions=${{ hideAttribution: true }}
+          className=${pronto ? 'pronto' : ''}>
+          <${Background} variant=${BackgroundVariant.Dots} gap=${24} size=${1.2} />
+        </${ReactFlow}>
+
+        <footer className="rodape">
+          <div className="flut info longo">
+            <ul className="chave" aria-label="Legenda das cores">
+              ${CHAVE.map(([c, txt]) => html`<li key=${c} className=${c === 'lente' ? 'k-lente' : ''}><i className=${`cor-${c}`}></i>${txt}</li>`)}
+            </ul>
+            ${DATA.gerado && html`<${Fragment}>
+              <span className="divisa" aria-hidden="true"></span>
+              <span className="data" title="Quando este visual foi gerado"><${Ico} n="relogio" />gerado em ${DATA.gerado.split('-').reverse().join('/')}</span>
+            </${Fragment}>`}
+          </div>
+          <div className="flut zoom" role="group" aria-label="Zoom do fluxo">
+            <button className="bt" onClick=${() => rf.zoomIn({ duration: anim(200) })} title="Aproximar" aria-label="Aproximar"><${Ico} n="mais" /></button>
+            <button className="bt" onClick=${() => rf.zoomOut({ duration: anim(200) })} title="Afastar" aria-label="Afastar"><${Ico} n="menos" /></button>
+            <button className="bt" onClick=${() => reorganizar(true, true)} title="Ajustar à tela" aria-label="Ajustar à tela: ver o fluxo inteiro e reorganizar os cartões"><${Ico} n="ajustar" /></button>
+          </div>
+        </footer>
+
+        <div className=${`passo${passo >= 0 ? ' on' : ''}`} role="status" aria-live="polite">
+          ${passo >= 0 && html`
+            <${Fragment}>
+              <div className="passo-topo">
+                <span className="passo-num">Passo ${passo + 1} de ${SIM.length}</span>
+                <div className="pontos" aria-hidden="true">
+                  ${SIM.map((_, i) => html`<i key=${i} className=${i < passo ? 'f' : i === passo ? 'a' : ''}></i>`)}
+                </div>
+              </div>
+              <p>${SIM[passo].txt}</p>
+              <div className="passo-bts">
+                <button onClick=${() => irPara(passo - 1)} disabled=${passo === 0} aria-label="Passo anterior" title="Passo anterior"><${Ico} n="esq" /></button>
+                <button onClick=${() => (fim && !rodando ? simular() : setRodando((r) => !r))}>
+                  ${rodando ? html`<${Ico} n="pausa" />Pausar` : fim ? 'Ver de novo' : html`<${Ico} n="play" />Continuar`}
+                </button>
+                <button onClick=${() => irPara(passo + 1)} disabled=${fim} aria-label="Próximo passo" title="Próximo passo"><${Ico} n="dir" /></button>
+                <button className="fim" onClick=${parar}>Fechar</button>
+              </div>
+              ${rodando && html`<div key=${`${passo}-b`} className="barra" style=${{ '--dur': `${PASSO_MS}ms` }}></div>`}
+            </${Fragment}>`}
+        </div>
+
+        <${PainelAgent} id=${painelId} aberto=${aberto} onFechar=${fechar} onIr=${abrir} />
+      </main>
+    </${Ctx.Provider}>`;
+}
+
+createRoot(document.getElementById('app')).render(html`<${ReactFlowProvider}><${App} /></${ReactFlowProvider}>`);
+</script>
+<script>
+// O carregador: a biblioteca (React e React Flow, ~340 KB) vem comprimida no #biblioteca, para o team.html caber no
+// painel do app (~300 KB). Ele descomprime, põe o estilo antes do nosso, monta o import map com URLs data: e só então
+// roda o app do #codigo. No show embutido nas páginas do setup, a biblioteca já vem descomprimida (data-forma="json").
+// O que der errado, ao carregar ou ao desenhar (o React desmonta tudo num erro de render), aparece no lugar do app,
+// com a causa: só um navegador sem os recursos que o show usa ouve que precisa de um navegador recente
+const falhou = (e) => {
+  console.error('o show não abriu:', e);
+  const velho = typeof DecompressionStream === 'undefined' || !HTMLScriptElement.supports?.('importmap') || !CSS.supports('color', 'color-mix(in srgb, red, blue)');
+  const aviso = document.createElement('div');
+  aviso.className = 'carregando erro';
+  aviso.textContent = velho
+    ? 'Não consegui abrir o visualizador: ele precisa de um navegador recente (Chrome 111, Safari 16.4 ou Firefox 113).'
+    : `Não consegui abrir o visualizador (${e?.message || e}). Gere o team.html de novo com o montar.mjs do /build-with-team-show; o erro completo está no console.`;
+  document.getElementById('app').replaceChildren(aviso);
+};
+// só conta um erro de verdade (o aviso do ResizeObserver e o de uma extensão chegam sem ev.error) e enquanto o
+// fluxo não está na tela: um erro depois que o app abriu não derruba nada
+addEventListener('error', (ev) => { if (ev.error && !document.querySelector('#app .react-flow')) falhou(ev.error); });
+(async () => {
+  const el = document.getElementById('biblioteca');
+  let txt = el.textContent.trim();
+  if (el.dataset.forma === 'gz') {
+    const bin = Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
+    txt = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  const { css, modulos } = JSON.parse(txt);
+  const estilo = document.createElement('style');
+  estilo.textContent = css;
+  document.head.insertBefore(estilo, document.head.querySelector('style'));
+  const base64 = (t) => {
+    const u = new TextEncoder().encode(t);
+    let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const mapa = document.createElement('script');
+  mapa.type = 'importmap';
+  mapa.textContent = JSON.stringify({ imports: Object.fromEntries(Object.entries(modulos).map(([n, t]) => [n, `data:text/javascript;base64,${base64(t)}`])) });
+  document.head.append(mapa);
+  await import(URL.createObjectURL(new Blob([document.getElementById('codigo').textContent], { type: 'text/javascript' })));
+})().catch(falhou);
+</script>
+</body>
+</html>

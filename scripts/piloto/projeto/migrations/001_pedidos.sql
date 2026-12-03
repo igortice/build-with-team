@@ -1,0 +1,1 @@
+CREATE TABLE pedidos (id TEXT PRIMARY KEY, total_centavos INTEGER NOT NULL, status TEXT NOT NULL);

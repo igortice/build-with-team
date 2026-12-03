@@ -1,0 +1,52 @@
+diff --git a/src/api/recibo.js b/src/api/recibo.js
+new file mode 100644
+index 0000000..e12c3ab
+--- /dev/null
++++ b/src/api/recibo.js
+@@ -0,0 +1,9 @@
++import { resumoPedido } from './pedidos.js';
++import { formatarReais } from '../web/formatar.js';
++
++// o texto do recibo que o webhook devolve depois do pagamento, para o e-mail ao cliente
++export function textoDoRecibo(id) {
++  const { dados, erro } = resumoPedido(id);
++  if (erro) return null;
++  return `Pedido ${dados.id}: ${formatarReais(dados.total_centavos)} (${dados.status})`;
++}
+diff --git a/src/api/webhook.js b/src/api/webhook.js
+index 87b2112..b6b0b26 100644
+--- a/src/api/webhook.js
++++ b/src/api/webhook.js
+@@ -1,4 +1,5 @@
+ import { marcarPago } from './pedidos.js';
++import { textoDoRecibo } from './recibo.js';
+ 
+ const vistos = new Set();
+ 
+@@ -6,5 +7,5 @@ export function receberPagamento(evento) {
+   if (vistos.has(evento.id)) return { dados: { ignorado: true }, erro: null };
+   vistos.add(evento.id);
+   marcarPago(evento.pedido_id);
+-  return { dados: { ignorado: false }, erro: null };
++  return { dados: { ignorado: false, recibo: textoDoRecibo(evento.pedido_id) }, erro: null };
+ }
+diff --git a/test/recibo.test.js b/test/recibo.test.js
+new file mode 100644
+index 0000000..09c2311
+--- /dev/null
++++ b/test/recibo.test.js
+@@ -0,0 +1,14 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido, marcarPago } from '../src/api/pedidos.js';
++import { textoDoRecibo } from '../src/api/recibo.js';
++
++test('o recibo traz o pedido, o total e o status', () => {
++  criarPedido({ id: 'r1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
++  marcarPago('r1');
++  assert.equal(textoDoRecibo('r1'), 'Pedido r1: R$ 21,00 (pago)');
++});
++
++test('o recibo de um pedido que não existe é vazio', () => {
++  assert.equal(textoDoRecibo('nada'), null);
++});

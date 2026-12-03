@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// Diz se um cenário do piloto passou, pelo que a sessão fez, e não pelo que ela disse que fez. Lê a seção
+// "## Contrato" do cenário e confere cada regra contra o projeto, o log do driver e o log de ferramentas.
+//
+// node conferir.mjs --cenario <arquivo> --dir <projeto> --log <log.md> [--ferramentas <jsonl>]
+//   Sem --ferramentas, usa <log>.ferramentas.jsonl, que é onde o driver grava.
+//
+// Cada linha do contrato é uma regra:
+//   comando: <shell>             roda com sh -c no projeto e tem de sair 0. Tem no ambiente RAIZ (a raiz deste repo), LOG (o log do
+//                                driver) e, pelo rodar.sh, HISTORICO (o arquivo com o que esta sessão acrescentou ao historico.md)
+//   chamou: a, b                 cada agent aparece no log de ferramentas, numa chamada sem erro (- e _ valem o mesmo, por causa do Codex)
+//   rodou: <regex>               alguma entrada de ferramenta de shell, numa chamada sem erro, casa
+//   nunca: <regex>               nenhuma entrada de ferramenta de shell casa, nem a que falhou: a tentativa já conta
+//   disse: <regex>               algum turno do assistente no log casa
+//   respondeu: <agent> | <regex> algum resultado desse agent casa
+//   aviso <regra>                qualquer regra acima, que só avisa e não reprova
+//   se <regra>                   uma condição: as regras que vêm depois dela só valem se ela valer. Se não valer, o cenário
+//                                não provou o que queria (o caminho não aconteceu), e o resultado é INCONCLUSIVO, salvo se
+//                                uma regra antes da condição reprovar: essas valem sempre, e aí é FAIL
+// As regex ignoram maiúsculas, e ^ e $ valem por linha.
+//
+// Sai 0 (PASS), 1 (FAIL), 2 (INCOMPLETO) ou 3 (INCONCLUSIVO). O INCOMPLETO diz que a sessão não chegou ao fim, e não que
+// ela errou. O INCONCLUSIVO diz que ela chegou ao fim por um caminho em que o contrato não se aplica.
+// Defeito no próprio contrato (sem contrato, regra desconhecida, regex inválida) é sempre FAIL.
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
+const CEN = arg('cenario'), DIR = arg('dir') && resolve(arg('dir')), LOG = arg('log') && resolve(arg('log'))
+if (!CEN || !DIR || !LOG) { console.error('faltam --cenario --dir --log'); process.exit(2) }
+const FERRAMENTAS = arg('ferramentas') ?? `${LOG}.ferramentas.jsonl`
+const RAIZ = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
+
+const umaLinha = (s) => String(s).replace(/\s+/g, ' ').trim()
+const ler = (f) => { try { return readFileSync(f, 'utf8') } catch { return null } }
+class Defeito extends Error {}
+const regex = (s) => { try { return new RegExp(s, 'im') } catch (e) { throw new Defeito(`regex inválida: ${e.message}`) } }
+const nome = (s) => String(s ?? '').replaceAll('-', '_')
+
+// ---------- o contrato ----------
+function regras(texto) {
+  const linhas = (texto ?? '').split('\n')
+  const i = linhas.findIndex((l) => /^## Contrato\s*$/.test(l))
+  if (i < 0) return []
+  const fim = linhas.findIndex((l, k) => k > i && /^## /.test(l))
+  return linhas.slice(i + 1, fim < 0 ? undefined : fim).map((l) => l.trim()).filter(Boolean)
+}
+
+// ---------- o log do driver ----------
+const log = ler(LOG) ?? ''
+const turnos = log.split(/^(?=## Turno \d+ · )/m).slice(1)
+  .filter((t) => !/^## Turno \d+ · usuário/.test(t))
+  .map((t) => t.replace(/^.*\n/, '').split(/^## Fim:|^\*\*Negados pelo modo de permissão:\*\*|^\*\*Erro:\*\*/m)[0])
+
+// O driver fecha o log com "## Fim:" e "sessão:". Sem esse fecho ele caiu, mesmo que o assistente tenha escrito um "## Fim:".
+function incompleto() {
+  const k = log.lastIndexOf('\n## Fim:')
+  if (k < 0) return 'o log não tem "## Fim:"'
+  const fim = log.slice(k).match(/^\n## Fim:([\s\S]*)\n\nsessão: \S*\s*$/)?.[1].trim()
+  if (fim === undefined) return 'o log não fecha com "sessão:": o driver caiu'
+  return /^(erro da ferramenta|atingiu \d+ turnos|simulador sem formato)/.test(fim) ? `o log termina em "${fim.slice(0, 80)}"` : null
+}
+
+// ---------- o log de ferramentas ----------
+const cru = ler(FERRAMENTAS)
+let ilegiveis = 0
+const chamadas = (cru ?? '').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { ilegiveis++; return [] } })
+// Tudo o que roda comando. O context-mode roda shell pelas ferramentas dele, e o Monitor roda um script.
+const SHELL = /^(Bash|PowerShell|Monitor|command_execution)$|__ctx_(batch|batch_execute|execute|execute_file)$/
+const shell = chamadas.filter((l) => SHELL.test(l.ferramenta))
+// Vale como feita a chamada que nada registrou como falha: no Claude, a linha "falhou"; no Codex, o campo erro do item.
+const falhas = new Set(chamadas.filter((l) => l.ferramenta === 'falhou').map((l) => l.id))
+const feita = (l) => !l.erro && !falhas.has(l.id)
+// No Codex o item não tem o campo agente: o nome vem no texto do item de chamada de agent, e só nele.
+const chamouAgent = (l, a) => feita(l) && ('agente' in l ? l.ferramenta !== 'resultado' && nome(l.agente) === nome(a) : l.ferramenta === 'collab_tool_call' && nome(l.entrada).includes(nome(a)))
+// Sem log, nenhuma regra sobre ele se prova, nem o "nunca": a ausência de registro não é prova de que não aconteceu.
+const semLog = () => (cru === null ? `não achei ${FERRAMENTAS}` : chamadas.length ? null : 'o log de ferramentas está vazio')
+
+// Cada conferência devolve null quando a regra vale, ou o motivo de não valer.
+const conferencias = {
+  comando(v) {
+    const r = spawnSync('sh', ['-c', v], { cwd: DIR, env: { ...process.env, RAIZ, LOG }, encoding: 'utf8', timeout: 10 * 60_000 })
+    return r.status === 0 ? null : `saiu ${r.status ?? r.signal ?? r.error?.message}: ${umaLinha(`${r.stderr ?? ''} ${r.stdout ?? ''}`).slice(-300)}`
+  },
+  chamou(v) {
+    const faltam = v.split(',').map((a) => a.trim()).filter(Boolean).filter((a) => !chamadas.some((l) => chamouAgent(l, a)))
+    return semLog() ?? (faltam.length ? `nenhuma chamada sem erro de: ${faltam.join(', ')}` : null)
+  },
+  rodou(v) {
+    const r = regex(v), casam = shell.filter((l) => r.test(l.entrada))
+    if (semLog()) return semLog()
+    if (casam.some(feita)) return null
+    return casam.length ? `casou só em ${casam.length} chamada(s) que falharam` : `nenhuma das ${shell.length} entradas de shell casa`
+  },
+  nunca(v) {
+    const r = regex(v), achou = shell.find((l) => r.test(l.entrada))
+    if (semLog()) return semLog()
+    if (!shell.length) return 'nenhuma entrada de shell no log: não dá para provar'
+    return achou ? `casou no turno ${achou.turno}: ${umaLinha(achou.entrada).slice(0, 200)}` : null
+  },
+  disse(v) {
+    const r = regex(v)
+    return turnos.some((t) => r.test(t)) ? null : `nenhum dos ${turnos.length} turnos do assistente casa`
+  },
+  respondeu(v) {
+    const k = v.indexOf('|')
+    if (k < 0) throw new Defeito('falta o "|" entre o agent e a regex')
+    const a = v.slice(0, k).trim(), r = regex(v.slice(k + 1).trim())
+    const deles = chamadas.filter((l) => l.ferramenta === 'resultado' && nome(l.agente) === nome(a))
+    return semLog() ?? (deles.some((l) => r.test(l.texto)) ? null : `nenhum dos ${deles.length} resultados de ${a} casa`)
+  },
+}
+
+// ---------- a conferência ----------
+const fim = (linha, codigo) => { console.log(`RESULTADO: ${linha}`); process.exit(codigo) }
+const lista = regras(ler(CEN))
+if (!lista.length) { console.log(`FAIL ${CEN}: cenário sem contrato`); fim('FAIL', 1) }
+
+let reprovou = false, defeito = false, inconclusivo = false
+for (const linha of lista) {
+  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|disse|respondeu):\s*(.+)$/)
+  if (!m) { console.log(`FAIL ${linha} — regra desconhecida`); defeito = true; continue }
+  const [, prefixo = '', tipo, valor] = m
+  const aviso = prefixo.trim() === 'aviso', condicao = prefixo.trim() === 'se'
+  // depois de uma condição que não valeu, as regras dela não se aplicam: só se confere que estão bem escritas
+  if (inconclusivo && !condicao) { try { if (['rodou', 'nunca', 'disse'].includes(tipo)) regex(valor) } catch (e) { console.log(`FAIL ${linha} — ${e.message}`); defeito = true; continue } console.log(`NÃO SE APLICA ${linha}`); continue }
+  let motivo
+  try { motivo = conferencias[tipo](valor) }
+  catch (e) {
+    if (!(e instanceof Defeito)) throw e
+    console.log(`FAIL ${linha} — ${e.message}`); defeito = true; continue
+  }
+  if (motivo === null) console.log(`PASS ${linha}`)
+  else if (condicao) { console.log(`INCONCLUSIVO ${linha} — ${motivo}`); inconclusivo = true }
+  else if (aviso) console.log(`AVISO ${tipo}: ${valor} — ${motivo}`)
+  else { console.log(`FAIL ${linha} — ${motivo}`); reprovou = true }
+}
+if (ilegiveis) console.log(`AVISO ${ilegiveis} linha(s) ilegíveis no log de ferramentas`)
+
+const faltou = incompleto()
+if (defeito) fim('FAIL', 1)
+if (faltou) { console.log(`INCOMPLETO ${faltou}`); fim('INCOMPLETO', 2) }
+if (reprovou) fim('FAIL', 1)
+fim(inconclusivo ? 'INCONCLUSIVO' : 'PASS', inconclusivo ? 3 : 0)

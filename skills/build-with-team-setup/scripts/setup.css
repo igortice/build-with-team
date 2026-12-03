@@ -1,0 +1,238 @@
+/* os mesmos tokens do show: a cor diz quem é o agent; o neutro escuro diz o que está acontecendo */
+:root {
+  --canvas: #f6f6f4; --dots: #dcdcd7; --card: #ffffff; --sunk: #f1f1ee; --line: #e3e3de; --line-2: #cfcfc8;
+  --ink: #18181b; --text: #27272a; --muted: #63636b; --faint: #6f6f77; --edge: #c4c4bd; --accent-soft: rgba(24, 24, 27, .1);
+  --produz: #534ab7; --produz-ink: #3c3489; --builder: #ba7517; --builder-ink: #854f0b;
+  --revisa: #0f6e56; --revisa-ink: #085041; --lente: #d4537e; --lente-ink: #993556;
+  --warn: #a8540a; --warn-soft: #fbf0e3;
+  --sh: 0 1px 2px rgba(24, 24, 27, .05), 0 2px 8px -2px rgba(24, 24, 27, .06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0e0e10; --dots: #232326; --card: #17171a; --sunk: #1e1e22; --line: #29292e; --line-2: #3a3a40;
+    --ink: #f4f4f5; --text: #e4e4e7; --muted: #a1a1aa; --faint: #8b8b94; --edge: #44444b; --accent-soft: rgba(244, 244, 245, .14);
+    --produz: #afa9ec; --produz-ink: #cecbf6; --builder: #ef9f27; --builder-ink: #fac775;
+    --revisa: #5dcaa5; --revisa-ink: #9fe1cb; --lente: #ed93b1; --lente-ink: #f4c0d1;
+    --warn: #f0a85b; --warn-soft: rgba(240, 168, 91, .12);
+    --sh: 0 1px 2px rgba(0, 0, 0, .5);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--text); background: var(--canvas) radial-gradient(var(--dots) 1.1px, transparent 1.3px) 0 0 / 24px 24px;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+code { font: 500 .92em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .05em .35em; border-radius: 4px; background: var(--sunk); color: var(--ink); }
+.ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.cor-produz { --ac: var(--produz); --ac-ink: var(--produz-ink); }
+.cor-builder { --ac: var(--builder); --ac-ink: var(--builder-ink); }
+.cor-revisa { --ac: var(--revisa); --ac-ink: var(--revisa-ink); }
+.cor-lente { --ac: var(--lente); --ac-ink: var(--lente-ink); }
+/* o .bvl só tem tinta com uma cor-*, como o cartão de decisão do ensaio */
+.mini, .cartao, .bvl { --tinta: color-mix(in srgb, var(--ac) 13%, var(--card)); }
+
+/* topo: a mesma identidade do show */
+.topo { position: sticky; top: 0; z-index: 5; padding: 12px 16px; }
+.projeto {
+  display: inline-flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px 0 3px; max-width: 100%;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--sh);
+}
+.ic-projeto { width: 28px; height: 28px; border-radius: 7px; flex: none; display: grid; place-items: center; background: var(--ink); }
+.ic-projeto svg { width: 20px; height: 20px; }
+.marca-svg .m-ligas { fill: none; stroke: var(--card); stroke-opacity: .45; stroke-width: 1.3; stroke-linecap: round; }
+.marca-svg .m-ponta { fill: var(--card); }
+.marca-svg .m-produz { fill: color-mix(in srgb, var(--produz) 60%, var(--card)); }
+.marca-svg .m-revisa { fill: color-mix(in srgb, var(--revisa) 60%, var(--card)); }
+.marca-svg .m-lente { fill: color-mix(in srgb, var(--lente) 60%, var(--card)); }
+.marca-svg .m-builder { fill: color-mix(in srgb, var(--builder) 60%, var(--card)); }
+.projeto h1 { margin: 0; min-width: 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 14px; font-weight: 650; color: var(--ink); }
+.projeto h1 .skill { font-weight: 550; color: var(--muted); }
+.projeto h1 .proj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.projeto h1 .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); }
+.etiqueta { font-size: 11.5px; line-height: 20px; padding: 0 7px; border-radius: 6px; background: var(--sunk); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.etiqueta.gravado { background: color-mix(in srgb, var(--revisa) 12%, var(--card)); color: var(--revisa-ink); font-weight: 600; }
+
+/* cada passo é um bloco; o atual fica aceso, os anteriores ficam como histórico */
+main { max-width: 1100px; margin: 0 auto; padding: 0 16px 45vh; }
+.passo { padding: 22px 0 30px; border-top: 1px dashed var(--line-2); scroll-margin-top: 64px; transition: opacity .2s; }
+.passo:first-child { border-top: 0; }
+/* o item do show depois do Gravado fica aceso só enquanto é a vez dele (.ativo) */
+.passo:not(.atual, .depois.ativo) h2 { color: var(--muted); font-weight: 600; }
+.passo > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 16px; }
+.passo .num { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.passo h2 { margin: 0; font-size: 18px; font-weight: 650; color: var(--ink); letter-spacing: -.01em; }
+.agora-chip, .resp { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.agora-chip { background: var(--ink); color: var(--card); }
+.resp { background: color-mix(in srgb, var(--revisa) 12%, var(--card)); color: var(--revisa-ink); max-width: 100%; }
+
+/* rostos: os mesmos do show, piscando cada um no seu ritmo */
+.rosto { display: grid; place-items: center; flex: none; background: var(--tinta); color: var(--ac-ink); border-radius: 9px; width: 32px; height: 32px; }
+.rosto svg { width: 27px; height: 27px; overflow: visible; }
+.rosto .ch { fill: currentColor; }
+.rosto .tr { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rosto .olhos { transform-box: fill-box; transform-origin: center; animation: pisca 4.4s infinite; animation-delay: calc(var(--atraso, 0s) * -1); }
+.rosto.duplo .olhos { animation-name: pisca-duplo; animation-duration: 5.2s; }
+@keyframes pisca { 0%, 94%, 100% { transform: scaleY(1); } 96%, 97% { transform: scaleY(.06); } }
+@keyframes pisca-duplo { 0%, 87%, 91%, 94%, 100% { transform: scaleY(1); } 89%, 89.5% { transform: scaleY(.06); } 96%, 96.5% { transform: scaleY(.06); } }
+.nome { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); line-height: 1.25; }
+.tag { display: inline-block; margin-top: 2px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; line-height: 1.6; background: var(--tinta); color: var(--ac-ink); }
+.mini > div { min-width: 0; }
+
+/* o fluxo: pílulas, agents e o leque dos revisores em paralelo */
+.fluxo { position: relative; display: flex; flex-direction: column; align-items: center; gap: 30px; padding: 0 56px; }
+.fluxo > svg.ligas { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ligas path { fill: none; stroke: var(--faint); stroke-width: 1.5; }
+.ligas path.volta { stroke-dasharray: 5 5; }
+.ligas text { font-size: 11.5px; font-weight: 500; fill: var(--muted); paint-order: stroke; stroke: var(--canvas); stroke-width: 5px; stroke-linejoin: round; }
+.pilula { position: relative; z-index: 1; display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; font-weight: 550; background: var(--card); border: 1px solid var(--line-2); white-space: nowrap; }
+.pilula.escura { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.pilula.escura code { background: color-mix(in srgb, var(--card) 18%, transparent); color: var(--card); }
+.mini {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; width: 196px; padding: 8px 10px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh); transition: opacity .2s;
+}
+.mini.t-lente { border-style: dashed; border-color: color-mix(in srgb, var(--ac) 55%, var(--line)); background: color-mix(in srgb, var(--ac) 3%, var(--card)); }
+.mini.proposto { border-style: dashed; }
+.mini.agora { border: 1px solid var(--ac); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac) 22%, transparent); }
+.mini.t-lente.agora { border-style: dashed; }
+/* fora da escolha, o agent recua sem perder o contraste do texto */
+.mini.leve, .mini.sai { box-shadow: none; }
+.mini.leve .rosto, .mini.sai .rosto { opacity: .5; }
+.mini.leve .nome, .mini.sai .nome { color: var(--muted); }
+.mini.leve .tag, .mini.sai .tag { background: var(--sunk); color: var(--muted); }
+/* o que sai do time, no update: apagado como o .leve, mas fica também no histórico */
+.mini.sai { border-style: dashed; }
+.mini.novo { border-color: var(--ink); box-shadow: 0 0 0 4px var(--accent-soft); }
+/* os revisores e as lentes rodam em paralelo: numa linha só quando cabem, senão numa grade dentro de uma caixa */
+.leque { position: relative; display: flex; justify-content: center; gap: 14px; }
+.leque .paralelo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.leque.empilha { display: grid; grid-template-columns: repeat(2, minmax(0, 196px)); gap: 10px; padding: 26px 14px 14px; border: 1px dashed var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--canvas) 70%, transparent); }
+.leque.empilha .mini { width: auto; min-width: 0; }
+.leque.empilha .paralelo { width: auto; height: auto; overflow: visible; clip: auto; top: 6px; left: 14px; font-size: 11.5px; color: var(--muted); }
+.chave { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.chave li { display: inline-flex; align-items: center; gap: 6px; }
+.chave i { width: 16px; height: 10px; border-radius: 3px; border: 1px solid var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--card)); }
+.chave i.k-lente { border-style: dashed; }
+.nota { max-width: 640px; margin: 16px auto 0; font-size: 13px; color: var(--muted); text-align: center; }
+.nota b { color: var(--text); }
+
+/* a faixa das 7 escolhas */
+.faixa { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
+.faixa li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; font-size: 12.5px; color: var(--muted); background: var(--card); border: 1px solid var(--line); }
+.faixa li b { width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; background: var(--sunk); }
+.faixa li .ico { width: 19px; height: 13px; color: var(--revisa); }
+.faixa li.feito { color: var(--revisa-ink); border-color: color-mix(in srgb, var(--revisa) 35%, var(--line)); }
+.faixa li.agora { color: var(--ink); font-weight: 600; border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.faixa li.agora b { background: var(--warn); color: var(--card); }
+
+/* o grupo "Builder, validação e limites": amarelo agora, verde escolhido, apagado o que vem */
+.grupo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+@media (min-width: 1000px) { .grupo { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.grupo.um { grid-template-columns: minmax(0, 460px); }
+/* as decisões do ensaio, uma por linha, na largura dos cartões de decisão da retro */
+.grupo.decisoes { grid-template-columns: minmax(0, 760px); }
+.titulo-grupo { margin: 22px 0 0; font-size: 12px; }
+.faixa + .titulo-grupo { margin-top: 0; }
+.faixa + .grupo { margin-top: 0; }
+.bvl { padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh); font-size: 13px; }
+.bvl h4 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+.bvl p { margin: 6px 0 0; }
+.bvl .lista { margin-top: 6px; }
+.bvl code { overflow-wrap: anywhere; }
+/* um subtítulo dentro do cartão, como nas decisões do ensaio; antes do .sug, que tem a margem dele */
+.bvl .rot { margin: 10px 0 4px; }
+.bvl .sug { margin: 8px 0 0; }
+.bvl .nota-bvl { color: var(--muted); font-size: 12.5px; }
+.selo { display: inline-block; margin-top: 6px; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
+.bvl.agora { border: 1.5px solid var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }
+.bvl.feito { border-color: color-mix(in srgb, var(--revisa) 40%, var(--line)); }
+.ok-selo { border-color: var(--revisa); color: var(--revisa-ink); }
+.novo-selo { border-color: var(--ink); color: var(--ink); }
+.bvl.pend { background: transparent; box-shadow: none; border-style: dashed; }
+.bvl.pend h4 { color: var(--muted); }
+.vazio { color: var(--faint); }
+/* depois do Gravado: a pílula escura do fluxo vira o botão, e o show abre num quadro no padrão dos cartões */
+button.pilula { font-family: inherit; cursor: pointer; margin-top: 10px; }
+button.pilula:hover { opacity: .88; }
+.quadro-show { scroll-margin-top: 64px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--sh); background: var(--canvas); }
+.quadro-show iframe { display: block; width: 100%; height: 80vh; border: 0; }
+
+/* os cartões dos agents: o bot sai pela borda de cima, como no show */
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 44px 14px; margin-top: 44px; }
+.cartao {
+  position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh);
+}
+.cartao.t-lente { border-style: dashed; border-color: color-mix(in srgb, var(--ac) 55%, var(--line)); }
+.cartao.novo, .bvl.novo { border-color: var(--ink); box-shadow: 0 0 0 4px var(--accent-soft); }
+.cartao.sai { border-style: dashed; box-shadow: none; background: transparent; }
+.cartao.sai .rosto { opacity: .5; }
+.cartao.sai .nome { color: var(--muted); }
+/* a regra que sai do agent, no rascunho do update e da retro */
+details li.sai, .lista li.sai { color: var(--muted); text-decoration: line-through; }
+/* a proposta da retro: um cartão de decisão por linha, com a linha do tempo e o aceitar/recusar */
+.grade.props { grid-template-columns: minmax(0, 760px); }
+.cartao.agora { border: 1.5px solid var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }
+.cartao.coberto { border-color: color-mix(in srgb, var(--revisa) 60%, var(--line)); }
+.cartao > .selo, .cartao > .vazio { align-self: flex-start; margin: 0; }
+.linha-tempo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* a seta entre os passos fica em qualquer largura: o @media de 900 px esconde só a das etapas */
+.linha-tempo .seta, .onde .seta { display: inline; }
+.linha-tempo .pilula { height: auto; min-height: 30px; padding: 4px 12px; white-space: normal; }
+.onde { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.onde p { margin: 0; flex: 1 1 200px; font-size: 13px; }
+.decide { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.quando.nao { background: var(--sunk); color: var(--muted); }
+.cab { position: relative; padding-left: 66px; min-height: 26px; }
+.rosto.grande { position: absolute; left: -2px; top: -40px; width: 56px; height: 56px; border-radius: 15px; border: 1px solid color-mix(in srgb, var(--ac) 45%, var(--line)); box-shadow: var(--sh); }
+.rosto.grande svg { width: 46px; height: 46px; }
+.faz { margin: 0; font-size: 13.5px; }
+.quando { margin: 0; padding: 7px 10px; border-radius: 9px; font-size: 12.5px; background: var(--tinta); color: var(--ac-ink); }
+.rot { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: var(--text); }
+.lista li { position: relative; padding-left: 13px; }
+.lista li::before { content: ''; position: absolute; left: 1px; top: .55em; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--ac, var(--ink)) 75%, transparent); }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chips .rot { margin: 0 4px 0 0; }
+.sk { font-size: 11.5px; line-height: 1.7; padding: 0 7px; border-radius: 6px; background: var(--sunk); color: var(--text); }
+.sk.rede { background: var(--warn-soft); color: var(--warn); font-weight: 550; }
+.sk.novo { background: var(--ink); color: var(--card); font-weight: 600; }
+details { border-top: 1px solid var(--line); padding-top: 4px; font-size: 12.5px; }
+summary { cursor: pointer; padding: 6px 0; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 6px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: '›'; display: inline-block; width: 10px; color: var(--faint); transition: transform .2s; }
+details[open] summary::before { transform: rotate(90deg); }
+summary span { margin-left: auto; color: var(--faint); font-weight: 500; }
+details ol { margin: 4px 0 6px; padding-left: 18px; display: grid; gap: 4px; color: var(--text); }
+
+/* abertura: as etapas do setup */
+.etapas { display: flex; align-items: stretch; gap: 6px; }
+.etapa { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ac) 6%, var(--card)); border: 1px solid color-mix(in srgb, var(--ac) 40%, var(--line)); box-shadow: var(--sh); }
+.etapa b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11.5px; background: var(--ac); color: var(--card); }
+.etapa .nome { margin-top: 6px; }
+.etapa p:last-child { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.seta { align-self: center; color: var(--faint); font-style: normal; font-size: 18px; }
+.e-le { --ac: var(--revisa); } .e-voce { --ac: var(--ink); } .e-grava { --ac: var(--produz); }
+.entendi { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.entendi > div { padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh); }
+.entendi p { margin: 0; font-size: 13px; }
+
+/* tela estreita, como o painel do app ao lado do chat */
+@media (max-width: 900px) {
+  .etapas { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .seta { display: none; }
+}
+/* faixa das escolhas em tela estreita: só a da vez mostra o nome; o leitor de tela ouve todos */
+@media (max-width: 760px) {
+  .faixa li:not(.agora) .fx-nome { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .faixa li:not(.agora) { padding-right: 4px; }
+}
+@media (max-width: 520px) {
+  .fluxo { padding: 0 34px; }
+  .leque.empilha { grid-template-columns: minmax(0, 236px); }
+  .grupo { grid-template-columns: minmax(0, 1fr); }
+  .etapas { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .rosto .olhos { animation: none; } summary::before { transition: none; } }

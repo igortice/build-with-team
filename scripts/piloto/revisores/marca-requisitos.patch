@@ -1,0 +1,53 @@
+diff --git a/docs/specs/2026-11-05-resumo-e-lista.md b/docs/specs/2026-11-05-resumo-e-lista.md
+new file mode 100644
+index 0000000..2f6fdbe
+--- /dev/null
++++ b/docs/specs/2026-11-05-resumo-e-lista.md
+@@ -0,0 +1,17 @@
++# Quantidade no resumo e lista por status
++
++> Pedido: o resumo do pedido mostra quantos itens ele tem, e o painel lista os pedidos por status
++
++## Contexto
++Os pedidos vivem em `src/api/pedidos.js`; as rotas em `src/api/rotas.js`, protegidas pelo `authGuard` de `src/auth.js`.
++
++## Requisitos
++1. `resumoPedido` devolve também `quantidade_itens`, a soma das quantidades dos itens do pedido.
++2. `GET /api/pedidos?status=<status>` lista, em `{ dados, erro }`, os pedidos com aquele status.
++
++## Critérios de aceite
++1. O resumo de um pedido com 2 unidades traz `quantidade_itens: 2`. Verificar: `npm test`.
++2. `GET /api/pedidos?status=aberto` devolve só os pedidos abertos. Verificar: `npm test`.
++
++## Fora do escopo
++- Paginação da lista.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..e4a0c82 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -14,7 +14,8 @@ export function buscarPedido(id) {
+ export function resumoPedido(id) {
+   const p = buscarPedido(id);
+   if (!p) return { dados: null, erro: 'pedido não encontrado' };
+-  return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
++  const quantidade_itens = p.itens.reduce((soma, i) => soma + i.quantidade, 0);
++  return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status, quantidade_itens }, erro: null };
+ }
+ 
+ export function marcarPago(id) {
+diff --git a/test/pedidos.test.js b/test/pedidos.test.js
+index 9c680bd..9bb2f81 100644
+--- a/test/pedidos.test.js
++++ b/test/pedidos.test.js
+@@ -7,6 +7,11 @@ test('total em centavos', () => {
+   assert.equal(p.total_centavos, 2100);
+ });
+ 
++test('resumo traz a quantidade de itens', () => {
++  criarPedido({ id: 'q1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
++  assert.equal(resumoPedido('q1').dados.quantidade_itens, 2);
++});
++
+ test('resumo de pedido que não existe', () => {
+   assert.deepEqual(resumoPedido('nada'), { dados: null, erro: 'pedido não encontrado' });
+ });

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://skills.sh/schemas/skills.sh.schema.json",
+  "notGrouped": "bottom",
+  "groupings": [
+    {
+      "title": "Start here",
+      "description": "Set up the agent team for your project, then run a feature through it.",
+      "skills": ["build-with-team-setup", "build-with-team"]
+    },
+    {
+      "title": "See and improve the team",
+      "description": "Open the live view of the team, change it on request, and let it learn from past features.",
+      "skills": ["build-with-team-show", "build-with-team-update", "build-with-team-retro"]
+    }
+  ]
+}

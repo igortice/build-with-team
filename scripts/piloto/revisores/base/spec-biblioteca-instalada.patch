@@ -1,0 +1,59 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2028513..3c7190d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+ # pedido-facil
+ 
+-API de pedidos com checkout web. Node 22, sem dependências.
++API de pedidos com checkout web. Node 22, com uma dependência só, a `dias-uteis` (soma dias úteis a uma data), guardada em `node_modules/`.
+ 
+ ## Comandos
+ - `npm test`: os testes (`node --test`), offline.
+diff --git a/node_modules/dias-uteis/README.md b/node_modules/dias-uteis/README.md
+new file mode 100644
+index 0000000..1b454ed
+--- /dev/null
++++ b/node_modules/dias-uteis/README.md
+@@ -0,0 +1,8 @@
++# dias-uteis
++
++Soma dias úteis a uma data.
++
++```js
++import { somarDiasUteis } from 'dias-uteis';
++somarDiasUteis(new Date('2026-12-04'), 3);
++```
+diff --git a/node_modules/dias-uteis/index.js b/node_modules/dias-uteis/index.js
+new file mode 100644
+index 0000000..8b3dfb7
+--- /dev/null
++++ b/node_modules/dias-uteis/index.js
+@@ -0,0 +1,13 @@
++// dias-uteis 1.2.0: soma dias úteis a uma data, em UTC
++const SEMANA = [1, 2, 3, 4, 5, 6]; // os dias da semana que contam (0 é o domingo)
++
++export function somarDiasUteis(data, dias, { sabado = true } = {}) {
++  const contam = sabado ? SEMANA : SEMANA.filter((d) => d !== 6);
++  const d = new Date(data);
++  let falta = dias;
++  while (falta > 0) {
++    d.setUTCDate(d.getUTCDate() + 1);
++    if (contam.includes(d.getUTCDay())) falta--;
++  }
++  return d;
++}
+diff --git a/node_modules/dias-uteis/package.json b/node_modules/dias-uteis/package.json
+new file mode 100644
+index 0000000..dc0e9cb
+--- /dev/null
++++ b/node_modules/dias-uteis/package.json
+@@ -0,0 +1 @@
++{ "name": "dias-uteis", "version": "1.2.0", "type": "module", "main": "index.js" }
+diff --git a/package.json b/package.json
+index 72b925d..8280157 100644
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{ "name": "pedido-facil", "type": "module", "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs", "rapido": "node scripts/rapido.mjs", "suite": "npm run lint && node --test && node --test \"integracao/*.integ.mjs\"" } }
++{ "name": "pedido-facil", "type": "module", "dependencies": { "dias-uteis": "1.2.0" }, "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs", "rapido": "node scripts/rapido.mjs", "suite": "npm run lint && node --test && node --test \"integracao/*.integ.mjs\"" } }

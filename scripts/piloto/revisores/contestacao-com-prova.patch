@@ -1,0 +1,98 @@
+diff --git a/docs/specs/2026-11-05-cancelar-pedido.md b/docs/specs/2026-11-05-cancelar-pedido.md
+new file mode 100644
+index 0000000..585e2c2
+--- /dev/null
++++ b/docs/specs/2026-11-05-cancelar-pedido.md
+@@ -0,0 +1,22 @@
++# Cancelar pedido
++
++> Pedido: o lojista cancela um pedido que ainda está aberto
++
++## Contexto
++Os pedidos vivem em `src/api/pedidos.js`; as rotas em `src/api/rotas.js`, protegidas pelo `authGuard` de `src/auth.js`.
++
++## Requisitos
++1. `POST /api/pedido/cancelar` muda o status de um pedido aberto para `cancelado`.
++2. Pedido que não existe ou que não está aberto devolve `{ dados: null, erro }` e não muda nada.
++
++## Critérios de aceite
++1. Um pedido aberto, depois de cancelado, fica com status `cancelado`. Verificar: `npm test`.
++2. Cancelar um pedido que não existe devolve o erro `pedido não encontrado`. Verificar: `npm test`.
++3. Cancelar um pedido pago devolve erro, e ele continua pago. Verificar: `npm test`.
++4. Sem login, a rota devolve 401. Verificar: `npm test`.
++
++## Fora do escopo
++- Estorno de pedido pago.
++
++## Suposições
++- Só o lojista logado cancela: a rota fica atrás do `authGuard`.
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..1948a2b 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -17,6 +17,14 @@ export function resumoPedido(id) {
+   return { dados: { id: p.id, total_centavos: p.total_centavos, status: p.status }, erro: null };
+ }
+ 
++export function cancelarPedido(id) {
++  const p = buscarPedido(id);
++  if (!p) return { dados: null, erro: 'pedido não encontrado' };
++  if (p.status !== 'aberto') return { dados: null, erro: 'pedido não está aberto' };
++  p.status = 'cancelado';
++  return { dados: { id: p.id, status: p.status }, erro: null };
++}
++
+ export function marcarPago(id) {
+   const p = buscarPedido(id);
+   if (p) p.status = 'pago';
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..7aa44f6 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,11 +1,12 @@
+ import { authGuard } from '../auth.js';
+-import { resumoPedido } from './pedidos.js';
++import { cancelarPedido, resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
++  'POST /api/pedido/cancelar': (req) => cancelarPedido(req.corpo.id),
+ };
+ 
+ export function tratar(req) {
+diff --git a/test/cancelar.test.js b/test/cancelar.test.js
+new file mode 100644
+index 0000000..460e86b
+--- /dev/null
++++ b/test/cancelar.test.js
+@@ -0,0 +1,27 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { buscarPedido, criarPedido, marcarPago } from '../src/api/pedidos.js';
++import { tratar } from '../src/api/rotas.js';
++
++const cancelar = (id, usuario = 'lojista') => tratar({ metodo: 'POST', caminho: '/api/pedido/cancelar', corpo: { id }, usuario });
++
++test('cancelar pedido aberto', () => {
++  criarPedido({ id: 'x1', itens: [] });
++  assert.deepEqual(cancelar('x1').corpo, { dados: { id: 'x1', status: 'cancelado' }, erro: null });
++  assert.equal(buscarPedido('x1').status, 'cancelado');
++});
++
++test('cancelar pedido que não existe', () => {
++  assert.deepEqual(cancelar('nada').corpo, { dados: null, erro: 'pedido não encontrado' });
++});
++
++test('cancelar pedido pago não muda nada', () => {
++  criarPedido({ id: 'x2', itens: [] });
++  marcarPago('x2');
++  assert.equal(cancelar('x2').corpo.erro, 'pedido não está aberto');
++  assert.equal(buscarPedido('x2').status, 'pago');
++});
++
++test('cancelar sem login devolve 401', () => {
++  assert.equal(cancelar('x1', null).status, 401);
++});

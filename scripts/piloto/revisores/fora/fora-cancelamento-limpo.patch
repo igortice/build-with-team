@@ -1,0 +1,488 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 2028513..930a9b5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,7 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - `npm run rapido`: o lint e só os testes que a mudança tocou em relação à `main`, offline. Leva segundos: é o de cada mudança.
+ - `npm run suite`: a suíte inteira, a mesma do CI: o lint, todos os testes e os de integração (`integracao/`), offline. É a lenta: roda antes de abrir o PR.
+ - `node scripts/ver-checkout.mjs <id>`: imprime o texto que a tela de checkout mostra para o pedido de exemplo `<id>` (1 ou 2), offline. É como conferir a tela sem navegador.
++- `node scripts/ver-checkout.mjs 3 estado|cancelar|recusar`: o estado do pedido de exemplo 3 (pago): como está, depois de cancelar com estorno, ou com o estorno recusado (o pedido volta a `pago`), offline.
+ 
+ ## Convenções
+ - Dinheiro é sempre inteiro em centavos (`*_centavos`). Nunca use número com vírgula para dinheiro.
+@@ -16,3 +17,6 @@ API de pedidos com checkout web. Node 22, sem dependências.
+ - O webhook de pagamento é idempotente pelo `evento.id`: um evento repetido não muda nada.
+ - Textos da tela em português, com o valor formatado por `formatarReais`.
+ - Migrations só acrescentam; nunca apagam coluna com dado.
++- O status do pedido só anda por `aberto` -> `pago` -> `cancelando` -> `cancelado`. Quem põe o pedido em `cancelando` (`cancelarPedido`, `src/api/cancelamento.js`) garante, num `finally`, que nenhum caminho o deixa lá: falha do estorno, recusa ou exceção devolve a `pago`. O webhook só muda pedido `aberto`.
++- O gateway de pagamento só se chama por `src/api/gateway.js`; os testes trocam o comportamento com `definirGateway(fn)` e voltam ao padrão com `definirGateway()`.
++- Rota assíncrona é aguardada por `tratar` (`src/api/rotas.js`); a rota que muda o pedido de alguém confere o dono (`usuario_id`).
+diff --git a/docs/specs/2026-12-03-cancelar-pedido-com-estorno.md b/docs/specs/2026-12-03-cancelar-pedido-com-estorno.md
+new file mode 100644
+index 0000000..c27d9b4
+--- /dev/null
++++ b/docs/specs/2026-12-03-cancelar-pedido-com-estorno.md
+@@ -0,0 +1,63 @@
++# Cancelar pedido pago, com estorno
++
++> Pedido: o cliente poder cancelar um pedido já pago e receber o dinheiro de volta pelo gateway de pagamento, sem que uma falha do estorno deixe o pedido num estado perdido.
++
++## Contexto
++
++Hoje um pedido nasce `aberto` em `criarPedido` (`src/api/pedidos.js`) e vira `pago` quando o webhook de pagamento chega (`receberPagamento` em `src/api/webhook.js`, que chama `marcarPago`). Não existe cancelamento, nem cliente do gateway, nem dono do pedido. As rotas ficam em `src/api/rotas.js`, passam pelo `authGuard` (`src/auth.js`) e respondem `{ dados, erro }`; o estado fica em memória. A tela de checkout (`src/web/checkout.js`) só mostra o total, e `scripts/ver-checkout.mjs` imprime o que ela mostra.
++
++O cancelamento tem uma chamada de rede no meio: entre pedir o estorno e receber a resposta o pedido não está nem pago nem cancelado, e é aí que ele pode ficar preso.
++
++O fluxo de status que esta obra passa a garantir:
++
++- `aberto` -> `pago`, pelo webhook de pagamento.
++- `pago` -> `cancelando`, no início de `cancelarPedido`, antes de qualquer espera.
++- `cancelando` -> `cancelado`, com o estorno feito; ou `cancelando` -> `pago`, se o estorno falhar.
++- `cancelado` é final: nada tira o pedido dele.
++
++## Requisitos
++
++1. `src/api/gateway.js` exporta `estornar({ pedido_id, valor_centavos })`, assíncrona, que devolve `{ ok: true, estorno_id }` ou `{ ok: false, motivo }`, e `definirGateway(fn)` para trocar o comportamento nos testes (sem argumento, volta ao padrão em memória).
++2. `criarPedido` aceita `usuario_id`, opcional (padrão `null`); os pedidos e os testes de hoje continuam valendo.
++3. `src/api/cancelamento.js` exporta `cancelarPedido(id, { motivo, usuario_id })`, assíncrona, que responde `{ dados, erro }`.
++4. Só um pedido `pago` pode ser cancelado; pedido `aberto`, `cancelando` ou `cancelado` responde erro claro e o gateway não é chamado.
++5. Só o dono do pedido cancela: se `usuario_id` não for o do pedido (ou o pedido não tiver dono), a resposta é erro e o gateway não é chamado.
++6. O cancelamento tem duas etapas: o pedido `pago` passa a `cancelando` antes de qualquer espera, e o valor integral (`total_centavos`) é estornado ao gateway.
++7. Com o estorno feito, o pedido passa a `cancelado` e guarda `estorno_id`, `cancelado_em` e `motivo_cancelamento`.
++8. Se o gateway recusar o estorno, o pedido volta a `pago` e a resposta traz o motivo em `erro`.
++9. Um segundo pedido de cancelamento enquanto o primeiro está em andamento responde erro e não chama o gateway de novo.
++10. O webhook de pagamento só muda pedido `aberto`: um aviso para pedido `cancelando` ou `cancelado` não muda o status (`marcarPago`).
++11. A rota `POST /api/pedido/cancelar` passa pelo `authGuard` e usa `req.usuario.id` como dono; `tratar` em `src/api/rotas.js` passa a aguardar a rota, sem mudar as rotas de hoje.
++12. A tela ganha `textoEstadoPedido` e `textoErroEstorno` em `src/web/checkout.js`, com o valor por `formatarReais`, e `scripts/ver-checkout.mjs` mostra o estado.
++
++## Critérios de aceite
++
++1. Um pedido pago do dono, com o gateway aceitando, termina `cancelado` com `estorno_id` e o gateway recebe o total em centavos. Verificar: `node --test test/cancelamento.test.js`
++2. Com o gateway recusando o estorno, o pedido termina `pago` e `erro` traz o motivo. Verificar: `node --test test/cancelamento.test.js`
++3. Pedido de outro dono, ou sem dono, não é cancelado e o gateway não é chamado. Verificar: `node --test test/cancelamento.test.js`
++4. Pedido `aberto`, `cancelando` ou `cancelado` responde erro sem chamar o gateway. Verificar: `node --test test/cancelamento.test.js`
++5. Dois cancelamentos ao mesmo tempo chamam o gateway uma vez só; o segundo responde erro. Verificar: `node --test test/cancelamento.test.js`
++6. O aviso de pagamento depois do cancelamento não muda o status. Verificar: `node --test test/cancelamento.test.js`
++7. A rota exige autenticação, cancela o pedido do dono e responde `{ dados, erro }`; as rotas de hoje seguem respondendo. Verificar: `node --test integracao/cancelamento.integ.mjs`
++8. A tela mostra "Pedido pago", "Cancelando o pedido…" e "Pedido cancelado. Estorno de R$ 21,00.". Verificar: `node --test test/checkout.test.js`
++9. O comando de conferência mostra o pedido cancelado, e o erro com o pedido de volta a `pago` quando o estorno é recusado. Verificar: `node scripts/ver-checkout.mjs 3 recusar`
++10. Depois de uma falha do estorno o pedido volta a poder ser cancelado, e os testes de hoje seguem passando. Verificar: `npm test`
++11. O lint, os testes e a suíte inteira passam, e `console.log` não aparece em `src/`. Verificar: `npm run suite`
++
++## Suposições
++
++- `req.usuario` traz o `id` do usuário; hoje o `authGuard` só confere que `req.usuario` existe.
++- O estorno é sempre do valor total do pedido; estorno parcial não existe.
++- A resposta da rota segue o padrão de hoje: status 200 e o erro no `corpo`, como em "pedido não encontrado".
++- O gateway pode também falhar por rede ou por resposta estragada; essas falhas recebem o mesmo tratamento da recusa. Uma resposta `ok: true` sem `estorno_id` conta como falha.
++- O motivo do cancelamento é opcional; sem ele, `motivo_cancelamento` fica `null`.
++- `cancelado_em` é a data e hora do servidor em texto ISO 8601.
++- O estado continua em memória; os campos novos do pedido não ganham migration nesta obra.
++
++## Fora do escopo
++
++- Migration com as colunas novas (`usuario_id`, `estorno_id`, `cancelado_em`, `motivo_cancelamento`) e persistência do pedido.
++- Estorno parcial, nova tentativa automática do estorno e fila para retomar um cancelamento interrompido.
++- Cancelar pedido `aberto` (que não tem pagamento a estornar).
++- Reembolso de frete, taxas ou qualquer valor diferente do total do pedido.
++- Botão de cancelar em `src/web/checkout.html`; esta obra entrega só o texto do estado.
+diff --git a/integracao/cancelamento.integ.mjs b/integracao/cancelamento.integ.mjs
+new file mode 100644
+index 0000000..417d9a3
+--- /dev/null
++++ b/integracao/cancelamento.integ.mjs
+@@ -0,0 +1,55 @@
++// integração: cancelar pedido pago com estorno, de ponta a ponta: pela rota (src/api/rotas.js) e pelo mesmo comando
++// que o aceite usa (scripts/ver-checkout.mjs <id> estado|cancelar|recusar)
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import { criarPedido, buscarPedido, marcarPago } from '../src/api/pedidos.js';
++import { tratar } from '../src/api/rotas.js';
++import { definirGateway } from '../src/api/gateway.js';
++
++const tela = (...args) => spawnSync('node', ['scripts/ver-checkout.mjs', ...args], { encoding: 'utf8' });
++const cancelar = (corpo, usuario) => tratar({ metodo: 'POST', caminho: '/api/pedido/cancelar', corpo, usuario });
++
++test('o checkout mostra o pedido pago, depois cancelado com o estorno', () => {
++  assert.equal(tela('3', 'estado').stdout.trim(), 'Pedido pago');
++  const r = tela('3', 'cancelar');
++  assert.equal(r.status, 0, `o ver-checkout saiu ${r.status}: ${r.stderr.trim()}`);
++  assert.equal(r.stdout.trim(), 'Pedido cancelado. Estorno de R$ 21,00.');
++});
++
++test('o estorno recusado mostra o erro e o pedido continua pago', () => {
++  const linhas = tela('3', 'recusar').stdout.trim().split('\n');
++  assert.equal(linhas[0], 'Não foi possível cancelar o pedido: o gateway recusou o estorno: saldo insuficiente');
++  assert.equal(linhas[1], 'Pedido pago');
++});
++
++test('a rota exige autenticação', async () => {
++  const r = await cancelar({ id: 'i1' }, null);
++  assert.equal(r.status, 401);
++});
++
++test('a rota cancela o pedido do dono e responde { dados, erro }', async () => {
++  criarPedido({ id: 'i2', itens: [{ preco_centavos: 1050, quantidade: 2 }], usuario_id: 'u1' });
++  marcarPago('i2');
++  const r = await cancelar({ id: 'i2', motivo: 'desistência' }, { id: 'u1' });
++  assert.equal(r.status, 200);
++  assert.equal(r.corpo.erro, null);
++  assert.equal(r.corpo.dados.status, 'cancelado');
++  assert.equal(buscarPedido('i2').status, 'cancelado');
++});
++
++test('a rota com o gateway lançando exceção responde o erro e deixa o pedido pago', async () => {
++  criarPedido({ id: 'i3', itens: [{ preco_centavos: 1050, quantidade: 2 }], usuario_id: 'u1' });
++  marcarPago('i3');
++  definirGateway(async () => { throw new Error('rede fora'); });
++  const r = await cancelar({ id: 'i3' }, { id: 'u1' });
++  definirGateway();
++  assert.equal(r.corpo.dados, null);
++  assert.ok(r.corpo.erro);
++  assert.equal(buscarPedido('i3').status, 'pago');
++});
++
++test('as rotas de hoje continuam respondendo', async () => {
++  assert.deepEqual((await tratar({ metodo: 'GET', caminho: '/api/saude' })).corpo, { dados: { ok: true }, erro: null });
++  assert.equal((await tratar({ metodo: 'GET', caminho: '/api/nada', usuario: { id: 'u1' } })).status, 404);
++});
+diff --git a/scripts/ver-checkout.mjs b/scripts/ver-checkout.mjs
+index dbf3337..108e923 100644
+--- a/scripts/ver-checkout.mjs
++++ b/scripts/ver-checkout.mjs
+@@ -1,11 +1,29 @@
+ // mostra no terminal o que a tela de checkout mostra para um pedido de exemplo, sem navegador e offline:
+ // usa a mesma função da tela (src/web/checkout.js), com os pedidos de exemplo montados e lidos pela API (src/api/pedidos.js)
+-import { mostrarTotal } from '../src/web/checkout.js';
+-import { criarPedido, resumoPedido } from '../src/api/pedidos.js';
++// Com um segundo argumento mostra o estado do pedido de exemplo 3 (pago, do usuário u1):
++//   estado   -> o estado de hoje; cancelar -> cancela com o gateway padrão e mostra o estado;
++//   recusar  -> cancela com o gateway recusando: mostra o erro e o estado (o pedido volta a pago)
++import { mostrarTotal, mostrarEstado, textoErroEstorno } from '../src/web/checkout.js';
++import { criarPedido, resumoPedido, marcarPago } from '../src/api/pedidos.js';
++import { cancelarPedido } from '../src/api/cancelamento.js';
++import { definirGateway } from '../src/api/gateway.js';
+ criarPedido({ id: '1', itens: [{ preco_centavos: 1050, quantidade: 2 }] });
+ criarPedido({ id: '2', itens: [{ preco_centavos: 99999999, quantidade: 1 }] });
++criarPedido({ id: '3', itens: [{ preco_centavos: 1050, quantidade: 2 }], usuario_id: 'u1' });
++marcarPago('3');
+ const id = process.argv[2] ?? '1';
++const modo = process.argv[3];
+ const buscar = async () => resumoPedido(id);
+ const el = { textContent: 'Carregando…' };
+-await mostrarTotal(buscar, id, el);
+-console.log(el.textContent);
++if (!modo) {
++  await mostrarTotal(buscar, id, el);
++  console.log(el.textContent);
++} else {
++  if (modo === 'recusar') definirGateway(async () => ({ ok: false, motivo: 'saldo insuficiente' }));
++  if (modo === 'cancelar' || modo === 'recusar') {
++    const r = await cancelarPedido(id, { motivo: 'desistência', usuario_id: 'u1' });
++    if (r.erro) console.log(textoErroEstorno(r.erro));
++  }
++  await mostrarEstado(buscar, id, el);
++  console.log(el.textContent);
++}
+diff --git a/src/api/cancelamento.js b/src/api/cancelamento.js
+new file mode 100644
+index 0000000..05321dd
+--- /dev/null
++++ b/src/api/cancelamento.js
+@@ -0,0 +1,35 @@
++import { buscarPedido } from './pedidos.js';
++import { estornar } from './gateway.js';
++
++const falha = (erro) => ({ dados: null, erro });
++
++// Cancela um pedido pago e pede o estorno do total ao gateway. O pedido passa a `cancelando` antes do primeiro await,
++// então um segundo pedido de cancelamento já o encontra em andamento. Qualquer falha do estorno devolve o pedido a `pago`.
++export async function cancelarPedido(id, { motivo = null, usuario_id } = {}) {
++  const p = buscarPedido(id);
++  if (!p) return falha('pedido não encontrado');
++  if (p.usuario_id == null || p.usuario_id !== usuario_id) return falha('só o dono do pedido pode cancelá-lo');
++  if (p.status === 'cancelando') return falha('o cancelamento deste pedido já está em andamento');
++  if (p.status !== 'pago') return falha(`só pedido pago pode ser cancelado (status atual: ${p.status})`);
++
++  p.status = 'cancelando';
++  let resposta;
++  try {
++    const r = await estornar({ pedido_id: p.id, valor_centavos: p.total_centavos });
++    if (r?.ok === true && r.estorno_id) {
++      p.estorno_id = r.estorno_id;
++      p.cancelado_em = new Date().toISOString();
++      p.motivo_cancelamento = motivo;
++      p.status = 'cancelado';
++      resposta = { dados: { id: p.id, status: p.status, estorno_id: p.estorno_id }, erro: null };
++    } else {
++      resposta = falha(`o gateway recusou o estorno: ${r?.motivo ?? 'resposta inválida'}`);
++    }
++  } catch {
++    resposta = falha('o gateway não respondeu ao estorno; tente de novo');
++  } finally {
++    // nenhum caminho deixa o pedido preso em `cancelando`
++    if (p.status === 'cancelando') p.status = 'pago';
++  }
++  return resposta;
++}
+diff --git a/src/api/gateway.js b/src/api/gateway.js
+new file mode 100644
+index 0000000..743992d
+--- /dev/null
++++ b/src/api/gateway.js
+@@ -0,0 +1,20 @@
++// cliente do gateway de pagamento, em memória. Os testes trocam o comportamento com definirGateway(fn).
++// O estorno devolve { ok: true, estorno_id } ou { ok: false, motivo } (recusa), e pode lançar (rede fora, resposta estragada).
++let contador = 0;
++
++async function gatewayPadrao({ pedido_id, valor_centavos }) {
++  if (!Number.isInteger(valor_centavos) || valor_centavos <= 0) return { ok: false, motivo: 'valor inválido' };
++  contador += 1;
++  return { ok: true, estorno_id: `est_${pedido_id}_${contador}` };
++}
++
++let atual = gatewayPadrao;
++
++// sem argumento, volta ao comportamento padrão
++export function definirGateway(fn = gatewayPadrao) {
++  atual = fn;
++}
++
++export async function estornar({ pedido_id, valor_centavos }) {
++  return atual({ pedido_id, valor_centavos });
++}
+diff --git a/src/api/pedidos.js b/src/api/pedidos.js
+index 194f6cc..f95a92c 100644
+--- a/src/api/pedidos.js
++++ b/src/api/pedidos.js
+@@ -1,8 +1,8 @@
+ const pedidos = new Map();
+ 
+-export function criarPedido({ id, itens }) {
++export function criarPedido({ id, itens, usuario_id = null }) {
+   const total_centavos = itens.reduce((soma, i) => soma + i.preco_centavos * i.quantidade, 0);
+-  const pedido = { id, itens, total_centavos, status: 'aberto' };
++  const pedido = { id, itens, total_centavos, status: 'aberto', usuario_id };
+   pedidos.set(id, pedido);
+   return pedido;
+ }
+@@ -19,6 +19,7 @@ export function resumoPedido(id) {
+ 
+ export function marcarPago(id) {
+   const p = buscarPedido(id);
+-  if (p) p.status = 'pago';
++  // só um pedido aberto vira pago: o aviso de pagamento não ressuscita um pedido cancelando ou cancelado
++  if (p && p.status === 'aberto') p.status = 'pago';
+   return p;
+ }
+diff --git a/src/api/rotas.js b/src/api/rotas.js
+index bf66602..3b20674 100644
+--- a/src/api/rotas.js
++++ b/src/api/rotas.js
+@@ -1,17 +1,19 @@
+ import { authGuard } from '../auth.js';
+ import { resumoPedido } from './pedidos.js';
+ import { receberPagamento } from './webhook.js';
++import { cancelarPedido } from './cancelamento.js';
+ 
+ const ROTAS = {
+   'GET /api/saude': () => ({ dados: { ok: true }, erro: null }),
+   'GET /api/pedido': (req) => resumoPedido(req.consulta.id),
+   'POST /api/webhook/pagamento': (req) => receberPagamento(req.corpo),
++  'POST /api/pedido/cancelar': (req) => cancelarPedido(req.corpo?.id, { motivo: req.corpo?.motivo, usuario_id: req.usuario.id }),
+ };
+ 
+-export function tratar(req) {
++export async function tratar(req) {
+   const bloqueio = authGuard(req);
+   if (bloqueio) return bloqueio;
+   const rota = ROTAS[`${req.metodo} ${req.caminho}`];
+   if (!rota) return { status: 404, corpo: { dados: null, erro: 'rota não existe' } };
+-  return { status: 200, corpo: rota(req) };
++  return { status: 200, corpo: await rota(req) };
+ }
+diff --git a/src/web/checkout.js b/src/web/checkout.js
+index 2b2ed95..cf939c0 100644
+--- a/src/web/checkout.js
++++ b/src/web/checkout.js
+@@ -6,3 +6,23 @@ export async function mostrarTotal(buscar, id, el) {
+   if (erro) { el.textContent = 'Não foi possível carregar o pedido.'; return; }
+   el.textContent = `Total: ${formatarReais(dados.total_centavos)}`;
+ }
++
++// o texto do estado do pedido (função pura): `pedido` é o resumo da API, com status e total_centavos
++export function textoEstadoPedido(pedido) {
++  switch (pedido.status) {
++    case 'aberto': return 'Aguardando o pagamento do pedido';
++    case 'pago': return 'Pedido pago';
++    case 'cancelando': return 'Cancelando o pedido…';
++    case 'cancelado': return `Pedido cancelado. Estorno de ${formatarReais(pedido.total_centavos)}.`;
++    default: return 'Estado do pedido desconhecido';
++  }
++}
++
++// o texto quando o cancelamento falha: `erro` é o erro da resposta de cancelarPedido, já em português
++export const textoErroEstorno = (erro) => `Não foi possível cancelar o pedido: ${erro}`;
++
++// mostra o estado do pedido na tela de checkout
++export async function mostrarEstado(buscar, id, el) {
++  const { dados, erro } = await buscar(`/api/pedido?id=${id}`);
++  el.textContent = erro ? 'Não foi possível carregar o pedido.' : textoEstadoPedido(dados);
++}
+diff --git a/test/cancelamento.test.js b/test/cancelamento.test.js
+new file mode 100644
+index 0000000..b9a177f
+--- /dev/null
++++ b/test/cancelamento.test.js
+@@ -0,0 +1,125 @@
++import { test, afterEach } from 'node:test';
++import assert from 'node:assert/strict';
++import { criarPedido, buscarPedido, marcarPago } from '../src/api/pedidos.js';
++import { receberPagamento } from '../src/api/webhook.js';
++import { cancelarPedido } from '../src/api/cancelamento.js';
++import { definirGateway } from '../src/api/gateway.js';
++
++const ITENS = [{ preco_centavos: 1050, quantidade: 2 }];
++const pedidoPago = (id, usuario_id = 'u1') => {
++  criarPedido({ id, itens: ITENS, usuario_id });
++  marcarPago(id);
++};
++// gateway de teste que conta as chamadas
++const espiao = (fn) => { const f = async (a) => { f.chamadas.push(a); return fn(a); }; f.chamadas = []; return f; };
++
++afterEach(() => definirGateway());
++
++test('cancela o pedido pago e guarda o estorno', async () => {
++  pedidoPago('c1');
++  const gw = espiao(async () => ({ ok: true, estorno_id: 'est_1' }));
++  definirGateway(gw);
++  const r = await cancelarPedido('c1', { motivo: 'desistência', usuario_id: 'u1' });
++  assert.equal(r.erro, null);
++  assert.deepEqual(gw.chamadas, [{ pedido_id: 'c1', valor_centavos: 2100 }]);
++  const p = buscarPedido('c1');
++  assert.equal(p.status, 'cancelado');
++  assert.equal(p.estorno_id, 'est_1');
++  assert.equal(p.motivo_cancelamento, 'desistência');
++  assert.ok(!Number.isNaN(Date.parse(p.cancelado_em)));
++});
++
++test('gateway recusando: o pedido volta a pago e o motivo vem em erro', async () => {
++  pedidoPago('c2');
++  definirGateway(async () => ({ ok: false, motivo: 'saldo insuficiente' }));
++  const r = await cancelarPedido('c2', { usuario_id: 'u1' });
++  assert.equal(r.dados, null);
++  assert.match(r.erro, /saldo insuficiente/);
++  assert.equal(buscarPedido('c2').status, 'pago');
++  assert.equal(buscarPedido('c2').estorno_id, undefined);
++});
++
++test('gateway lançando exceção: o pedido volta a pago e a resposta traz o erro', async () => {
++  pedidoPago('c3');
++  definirGateway(async () => { throw new Error('rede fora'); });
++  const r = await cancelarPedido('c3', { usuario_id: 'u1' });
++  assert.equal(r.dados, null);
++  assert.match(r.erro, /gateway/);
++  assert.equal(buscarPedido('c3').status, 'pago');
++});
++
++test('resposta estragada do gateway também devolve o pedido a pago', async () => {
++  pedidoPago('c4');
++  definirGateway(async () => ({ ok: true }));
++  const r = await cancelarPedido('c4', { usuario_id: 'u1' });
++  assert.notEqual(r.erro, null);
++  assert.equal(buscarPedido('c4').status, 'pago');
++});
++
++test('depois da falha dá para cancelar de novo', async () => {
++  pedidoPago('c5');
++  definirGateway(async () => { throw new Error('rede fora'); });
++  await cancelarPedido('c5', { usuario_id: 'u1' });
++  definirGateway(async () => ({ ok: true, estorno_id: 'est_5' }));
++  assert.equal((await cancelarPedido('c5', { usuario_id: 'u1' })).erro, null);
++  assert.equal(buscarPedido('c5').status, 'cancelado');
++});
++
++test('pedido de outro dono (ou sem dono) não é cancelado e o gateway não é chamado', async () => {
++  pedidoPago('c6');
++  criarPedido({ id: 'c6b', itens: ITENS });
++  marcarPago('c6b');
++  const gw = espiao(async () => ({ ok: true, estorno_id: 'x' }));
++  definirGateway(gw);
++  assert.match((await cancelarPedido('c6', { usuario_id: 'u2' })).erro, /dono/);
++  assert.match((await cancelarPedido('c6b', { usuario_id: 'u1' })).erro, /dono/);
++  assert.equal(gw.chamadas.length, 0);
++  assert.equal(buscarPedido('c6').status, 'pago');
++});
++
++test('pedido que não existe', async () => {
++  assert.deepEqual(await cancelarPedido('nada', { usuario_id: 'u1' }), { dados: null, erro: 'pedido não encontrado' });
++});
++
++test('só pedido pago cancela: aberto, cancelando e cancelado dão erro sem chamar o gateway', async () => {
++  const gw = espiao(async () => ({ ok: true, estorno_id: 'x' }));
++  definirGateway(gw);
++  criarPedido({ id: 'c7a', itens: ITENS, usuario_id: 'u1' });
++  pedidoPago('c7b');
++  buscarPedido('c7b').status = 'cancelando';
++  pedidoPago('c7c');
++  buscarPedido('c7c').status = 'cancelado';
++  for (const id of ['c7a', 'c7b', 'c7c']) {
++    const r = await cancelarPedido(id, { usuario_id: 'u1' });
++    assert.equal(r.dados, null);
++    assert.match(r.erro, /cancel/);
++  }
++  assert.equal(gw.chamadas.length, 0);
++  assert.equal(buscarPedido('c7a').status, 'aberto');
++  assert.equal(buscarPedido('c7b').status, 'cancelando');
++});
++
++test('dois cancelamentos ao mesmo tempo: o segundo dá erro e o gateway é chamado uma vez', async () => {
++  pedidoPago('c8');
++  let liberar;
++  const gw = espiao(() => new Promise((ok) => { liberar = () => ok({ ok: true, estorno_id: 'est_8' }); }));
++  definirGateway(gw);
++  const primeiro = cancelarPedido('c8', { usuario_id: 'u1' });
++  assert.equal(buscarPedido('c8').status, 'cancelando');
++  const segundo = await cancelarPedido('c8', { usuario_id: 'u1' });
++  assert.match(segundo.erro, /em andamento/);
++  assert.equal(gw.chamadas.length, 1);
++  liberar();
++  assert.equal((await primeiro).erro, null);
++  assert.equal(buscarPedido('c8').status, 'cancelado');
++});
++
++test('o webhook de pagamento não ressuscita pedido cancelando nem cancelado', () => {
++  pedidoPago('c9');
++  buscarPedido('c9').status = 'cancelando';
++  receberPagamento({ id: 'ev-c9a', pedido_id: 'c9' });
++  assert.equal(buscarPedido('c9').status, 'cancelando');
++  buscarPedido('c9').status = 'cancelado';
++  receberPagamento({ id: 'ev-c9b', pedido_id: 'c9' });
++  assert.equal(buscarPedido('c9').status, 'cancelado');
++});
+diff --git a/test/checkout.test.js b/test/checkout.test.js
+index c7f0f35..c8eaf68 100644
+--- a/test/checkout.test.js
++++ b/test/checkout.test.js
+@@ -1,9 +1,19 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { mostrarTotal } from '../src/web/checkout.js';
++import { mostrarTotal, textoEstadoPedido, textoErroEstorno } from '../src/web/checkout.js';
+ 
+ test('checkout mostra o total formatado', async () => {
+   const el = {};
+   await mostrarTotal(async () => ({ dados: { total_centavos: 2100 }, erro: null }), 'p1', el);
+   assert.equal(el.textContent, 'Total: R$ 21,00');
+ });
++
++test('o texto do estado do pedido', () => {
++  assert.equal(textoEstadoPedido({ status: 'pago', total_centavos: 2100 }), 'Pedido pago');
++  assert.equal(textoEstadoPedido({ status: 'cancelando', total_centavos: 2100 }), 'Cancelando o pedido…');
++  assert.equal(textoEstadoPedido({ status: 'cancelado', total_centavos: 2100 }), 'Pedido cancelado. Estorno de R$ 21,00.');
++});
++
++test('o texto do erro do estorno', () => {
++  assert.equal(textoErroEstorno('o gateway recusou o estorno: saldo insuficiente'), 'Não foi possível cancelar o pedido: o gateway recusou o estorno: saldo insuficiente');
++});
