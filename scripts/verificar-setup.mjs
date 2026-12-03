@@ -20,9 +20,9 @@ const ok = (cond, msg) => { console.log((cond ? 'OK   ' : 'FALHA') + ' ' + msg);
 // publicada, uma skill pode ser instalada sozinha: cada uma confere uma irmã que existe e manda instalar o conjunto
 for (const s of ['build-with-team', 'build-with-team-setup', 'build-with-team-update', 'build-with-team-retro', 'build-with-team-show']) {
   const pasta = fileURLToPath(new URL(`../skills/${s}/`, import.meta.url));
-  const linha = readFileSync(join(pasta, 'SKILL.md'), 'utf8').match(/\*\*Instalação completa:\*\*[^\n]*`npx skills add [^`]+`/)?.[0] || '';
+  const linha = readFileSync(join(pasta, 'SKILL.md'), 'utf8').match(/\*\*Instalação completa:\*\*[^\n]*falta instalar o conjunto[^\n]*README[^\n]*/)?.[0] || '';
   const irmas = [...linha.matchAll(/`(\.\.\/build-with-team[^`]*\/SKILL\.md)`/g)].map((x) => x[1]);
-  ok(irmas.length === 4 && new Set(irmas).size === 4 && irmas.every((i) => existsSync(join(pasta, i))), `${s}: confere as quatro skills irmãs, que existem, e mostra o comando do conjunto`);
+  ok(irmas.length === 4 && new Set(irmas).size === 4 && irmas.every((i) => existsSync(join(pasta, i))), `${s}: confere as quatro skills irmãs, que existem, e manda instalar o conjunto pelo README`);
 }
 
 // cada cenário tem a sua pasta, como se fosse o <git-dir>/build-with-team de um projeto

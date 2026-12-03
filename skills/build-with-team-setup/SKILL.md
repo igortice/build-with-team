@@ -9,7 +9,7 @@ Monta no projeto, junto com o usuário, o time que o `/build-with-team` usa. O s
 
 Antes de começar, leia o [procedimento comum](references/comum.md). Ele diz como perguntar, mostrar o fluxo, montar o rascunho final, gravar e mostrar o time.
 
-**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto, com o comando `npx skills add igortice/build-with-team`, escolhendo as cinco.
+**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto: as cinco skills, lado a lado, como mostra o README do build-with-team.
 
 **Idioma:** fale com o usuário e escreva todos os arquivos em português do Brasil, do começo ao fim, mesmo que o projeto, as ferramentas ou os textos do app estejam em inglês.
 

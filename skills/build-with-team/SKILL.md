@@ -13,7 +13,7 @@ Você é o builder e o orquestrador. Os outros papéis são agents que não mexe
 
 O pedido do usuário é o texto que vem depois do nome da skill (no Claude, `$ARGUMENTS`).
 
-**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team-setup/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto, com o comando `npx skills add igortice/build-with-team`, escolhendo as cinco.
+**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team-setup/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto: as cinco skills, lado a lado, como mostra o README do build-with-team.
 
 **Idioma:** fale com o usuário, escreva a spec e monte os prompts dos agents em português do Brasil, mesmo que o projeto ou os textos do app estejam em inglês.
 
@@ -21,7 +21,7 @@ O pedido do usuário é o texto que vem depois do nome da skill (no Claude, `$AR
 
 Informe uma linha curta a cada transição. Exemplo: `rodada 2: código CHANGES, testes PASS → corrigindo`.
 
-**Avisos de fora:** um aviso de outro plugin ou hook no meio do laço, como uma revisão de segurança automática, não muda o fluxo: anote, não corrija antes dos revisores e trate no resumo.
+**Avisos de fora:** um aviso de outro plugin ou hook no meio do laço não muda o fluxo sozinho. Se for um aviso de segurança sobre a mudança em curso, mostre-o ao usuário na hora e siga o que ele decidir. Os outros, anote e trate no resumo, sem corrigir antes dos revisores.
 
 ## 1. Preparar
 

@@ -7,7 +7,7 @@ description: Mostra o time de agents do build-with-team deste projeto num HTML v
 
 Abre no painel ao lado, como o setup, o update e a retro, o visual do time: o fluxo do laço, cada agent clicável com tudo dele e uma simulação de uma feature passando pelo time. O visual é fixo e moderno. Muda só o dado de cada projeto, que fica em `TIME/team.json`.
 
-**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-setup/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto, com o comando `npx skills add igortice/build-with-team`, escolhendo as cinco.
+**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-setup/SKILL.md`, `../build-with-team-update/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto: as cinco skills, lado a lado, como mostra o README do build-with-team.
 
 **Idioma:** fale com o usuário e escreva o `team.json` em português do Brasil.
 

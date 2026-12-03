@@ -10,7 +10,7 @@ Muda o time que já existe no projeto: aplica o que o usuário pede e confere se
 
 Antes de começar, leia o [procedimento comum](../build-with-team-setup/references/comum.md). Os moldes citados aqui ficam na mesma pasta dele.
 
-**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-setup/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto, com o comando `npx skills add igortice/build-with-team`, escolhendo as cinco.
+**Instalação completa:** as cinco skills do build-with-team funcionam juntas, instaladas lado a lado. Antes de qualquer outro passo, confira se existem os arquivos `../build-with-team/SKILL.md`, `../build-with-team-setup/SKILL.md`, `../build-with-team-show/SKILL.md`, `../build-with-team-retro/SKILL.md`, contados a partir da pasta desta skill. Se faltar algum, pare e diga ao usuário que falta instalar o conjunto: as cinco skills, lado a lado, como mostra o README do build-with-team.
 
 **Idioma:** fale com o usuário e escreva todos os arquivos em português do Brasil, do começo ao fim, mesmo que o projeto, as ferramentas ou os textos do app estejam em inglês.
 
