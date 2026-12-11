@@ -12,7 +12,7 @@ The user's request is the text that comes after the mode's word, handed over by 
 
 Report one short line at each transition. Example: `rodada 2: código CHANGES, testes PASS → corrigindo`.
 
-**Outside warnings:** a warning from another plugin or hook in the middle of the loop does not change the flow by itself. If it is a security warning about the change in progress, show the warning to the user right away and follow what the user decides. Note the others and handle them in the summary, without fixing them before the reviewers.
+**Outside warnings:** a warning from another plugin or hook in the middle of the loop does not change the flow by itself. If it is a security warning of any kind, show the warning to the user right away and follow what the user decides. Note the others and handle them in the summary, without fixing them before the reviewers.
 
 ## 1. Prepare
 
