@@ -6,7 +6,7 @@
 
 <img src="assets/simulacao.gif" width="800" alt="A feature going through the team: spec, your approval, build, parallel review, summary">
 
-> The skill talks to you in the language you write in. Its pages come out in **Brazilian Portuguese** for a team written in Portuguese and in **English** for a team in any other language. The screenshots and the animation in this README come from a team written in Portuguese. · [Português](#português)
+> The skill talks to you in the language you write in. Its pages come out in **Brazilian Portuguese** for a team written in Portuguese and in **English** for a team in any other language. The screenshots in this README come from a team written in English; the animation comes from a team written in Portuguese. · [Português](#português)
 
 ## Why
 
@@ -38,7 +38,7 @@ Installed the earlier version, with five separate skills? Run `npx skills remove
 
 The setup reads your project and proposes a team. You answer in the chat and watch the flow being redrawn at every choice. No agent is created until you approve the final draft.
 
-<img src="assets/setup.png" width="800" alt="The setup page: the team flow and the agents of the final draft">
+<img src="assets/setup-en.png" width="800" alt="The setup page: the team flow and the agents of the final draft">
 
 *The final draft of a team, before anything is created.*
 
@@ -56,7 +56,7 @@ The spec-writer turns your sentence into a spec with criteria you can check. You
 
 Already have a spec? Pass the file instead of the sentence. If your sentence starts with the name of a mode, write `/build-with-team build <your feature>`.
 
-<img src="assets/show-fluxo.png" width="800" alt="The team flow from end to end">
+<img src="assets/show-fluxo-en.png" width="800" alt="The team flow from end to end">
 
 *The flow of a team of six: the three agents every team has, two lenses and the optional acceptance agent.*
 
@@ -68,7 +68,7 @@ Already have a spec? Pass the file instead of the sentence. If your sentence sta
 
 A live page with the whole flow. Click an agent to see everything about it: what it does, what it watches in your project, its rules and its model.
 
-<img src="assets/show-agent.png" width="800" alt="An agent opened in the team view">
+<img src="assets/show-agent-en.png" width="800" alt="An agent opened in the team view">
 
 *The security lens, opened with one click.*
 
@@ -80,7 +80,7 @@ A live page with the whole flow. Click an agent to see everything about it: what
 
 The retro reads what happened in the last features and proposes changes to the team. You choose what goes in.
 
-<img src="assets/retro.png" width="800" alt="A retro proposal for a new lens, with what happened and the evidence">
+<img src="assets/retro-en.png" width="800" alt="A retro proposal for a new lens, with what happened and the evidence">
 
 *A proposal from the retro: a new lens, what happened to justify it, and the evidence.*
 
