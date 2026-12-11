@@ -1,14 +1,23 @@
 #!/usr/bin/env node
-// Dev: confere um team.html do /build-with-team-show em Chrome headless, via CDP.
+// Dev: confere um team.html do /build-with-team show em Chrome headless, via CDP.
 // Uso: node scripts/verificar-show.mjs <arquivo team.html> [--offline]
 // --offline: o Chrome roda com a rede bloqueada (DNS desligado), para provar que a página abre sem internet.
 // Os números esperados saem dos dados embutidos na própria página. Os prints ficam numa pasta temporária.
-// CHROME=<caminho> troca o executável (padrão: o Google Chrome do macOS).
+// Os textos de tela esperados saem do dicionário da skill (scripts/textos/), na língua do lang da página, e não do
+// bloco #textos da própria página: a conferência compara a tela com o dicionário.
+// CHROME=<caminho> troca o executável (padrão: o Google Chrome do macOS). SKILL=<pasta da skill> troca a skill lida.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SKILL = process.env.SKILL ?? fileURLToPath(new URL('../skills/build-with-team', import.meta.url));
+const { textosDe } = await import(pathToFileURL(join(SKILL, 'scripts', 'textos', 'index.mjs')).href);
+// preenche as lacunas {nome} de uma frase do dicionário, como o frasear(...).join('') do viewer.html
+const frasear = (s, v) => s.split(/\{(\w+)\}/).map((p, i) => (i % 2 ? v[p] : p)).filter((p) => p !== '').join('');
+// o painel usa text-transform, e o innerText segue o CSS: os rótulos dele se comparam sem diferenciar maiúsculas
+const tem = (txt, s) => txt.toLowerCase().includes(s.toLowerCase());
 
 const args = process.argv.slice(2);
 const offline = args.includes('--offline');
@@ -76,6 +85,16 @@ await dorme(800);
 
 // ---------- o que a página deveria mostrar, a partir dos dados dela ----------
 const D = await ev(`JSON.parse(document.getElementById('dados').textContent)`);
+// o dicionário da língua da página: pt-BR (ou sem lang) é o português, outra língua é o inglês, como no textosDe
+const T = textosDe(await ev(`document.documentElement.lang`));
+const V = T.visual;
+const AJUSTAR = `.rodape button[title=${JSON.stringify(V.rodape.ajustar)}]`;
+const APROXIMAR = `.rodape button[title=${JSON.stringify(V.rodape.aproximar)}]`;
+const PROXIMO = `.passo-bts button[aria-label=${JSON.stringify(V.simulacao.proximo)}]`;
+const passoDe = (n) => frasear(V.simulacao.passo, { n, total: D.simulacao.length });
+// a fala que o viewer mostra numa língua sem conjugação: o `fala` do nó ou, sem ele, as frases do papel como estão
+// (falaDe do viewer.html); o cod() do viewer troca as crases por <code>, e o textContent vem sem elas
+const falaComoNosDados = (n) => (n.fala || ((n.papel || '').match(/(?:[^.]|\.(?=\S))+\.?/g) || []).map((f) => f.trim()).filter(Boolean).join(' ')).split('`').join('');
 const FIXOS = ['voce', 'aprova', 'builder', 'pass', 'resumo'];
 const agents = D.nos.filter((n) => !FIXOS.includes(n.id));
 // o aceite não revisa a mudança: fica numa linha só dele, entre o "Todos PASS?" e o resumo
@@ -95,7 +114,7 @@ const sobTopo = () => ev(`(() => { const t = [...document.querySelectorAll('.top
 const ab = { z: await zoomAgora(), v: await nosVisiveis(), sob: await sobTopo() };
 ok(ab.v === D.nos.length && ab.z <= 1 && ab.sob.length === 0, `abre com o fluxo inteiro na tela, sem cartão nem rótulo sob os cantos (${JSON.stringify(ab)})`);
 const topo = await ev(`({ skill: document.querySelector('.topo h1 .skill')?.textContent, proj: document.querySelector('.topo h1 .proj')?.textContent, fatos: [...document.querySelectorAll('.topo .fatos li')].map((li) => !!li.querySelector('svg')), marca: document.querySelectorAll('.topo .ic-projeto svg circle').length })`);
-ok(topo.skill === 'Build with team' && topo.proj === D.projeto && topo.marca === 5 && topo.fatos.length === 2 && topo.fatos.every(Boolean),
+ok(topo.skill === V.topo.marca &&topo.proj === D.projeto && topo.marca === 5 && topo.fatos.length === 2 && topo.fatos.every(Boolean),
   `o topo mostra a marca, "Build with team" e o projeto, e as etiquetas com ícone (${JSON.stringify(topo)})`);
 const cores = [...new Set(D.nos.filter((n) => !['voce', 'decide'].includes(n.tipo)).map((n) => (n.id === 'builder' ? 'builder' : n.tipo === 'aceite' ? 'revisa' : n.tipo)))].length;
 ok(await ev(`document.querySelectorAll('.rodape .chave li').length`) === cores, `o rodapé traz a legenda das ${cores} cores do time`);
@@ -103,11 +122,13 @@ await foto('0-abertura');
 // os cartões mostram o que é cada agent
 const cards = await ev(`[...document.querySelectorAll('.cartao:not(.passo-no)')].map((e) => ({ id: e.closest('.react-flow__node').dataset.id, rosto: !!e.querySelector('.rosto .olhos'), pisca: getComputedStyle(e.querySelector('.rosto .olhos') || e).animationName, fala: e.querySelector('.fala')?.textContent || '', ver: !!e.querySelector('.ver'), listas: e.querySelectorAll('.lista, .chips-c').length, txt: e.innerText }))`);
 ok(cards.length === agents.length + 1 && cards.every((c) => c.rosto && c.fala && c.ver), `os ${agents.length + 1} cartões mostram o rosto do agent, a fala e o "Ver tudo"`);
-ok(cards.every((c) => /^Eu /.test(c.fala)), `cada agent se apresenta em primeira pessoa (${cards.map((c) => c.fala.split(' ').slice(0, 3).join(' ')).join(' | ')})`);
+// a primeira pessoa é do português (o grupo conjugacao do dicionário); numa língua sem ele, o cartão mostra a fala como está nos dados
+const falaCerta = (c) => c.fala === falaComoNosDados(D.nos.find((n) => n.id === c.id));
+ok(cards.every((c) => (V.conjugacao ? /^Eu /.test(c.fala) : falaCerta(c))), `cada agent se apresenta em primeira pessoa (${cards.map((c) => c.fala.split(' ').slice(0, 3).join(' ')).join(' | ')})`);
 ok(cards.every((c) => /^pisca(-duplo)?$/.test(c.pisca)) && cards.some((c) => c.pisca === 'pisca-duplo'), `os rostos piscam, cada um no seu ritmo, alguns com piscada dupla (${[...new Set(cards.map((c) => c.pisca))].join(', ')})`);
 ok(cards.every((c) => c.listas === 0), 'o cartão traz só o fundamental: listas e skills ficam no painel');
-ok(cards.filter((c) => agents.find((a) => a.id === c.id)?.tipo === 'lente').every((c) => c.fala.startsWith('Eu entro quando')), 'o cartão de cada lente diz quando ela entra');
-await clicaEm('.rodape button[title="Ajustar à tela"]'); await dorme(900);
+ok(cards.filter((c) => agents.find((a) => a.id === c.id)?.tipo === 'lente').every((c) => (V.conjugacao ? c.fala.startsWith('Eu entro quando') : falaCerta(c))), 'o cartão de cada lente diz quando ela entra');
+await clicaEm(AJUSTAR); await dorme(900);
 ok(await nosVisiveis() === D.nos.length, '"Ajustar à tela" mostra o fluxo inteiro');
 ok(await ev(`document.querySelectorAll('.react-flow__background').length`) === 1 && await ev(`!document.querySelector('.react-flow__minimap, .react-flow__controls')`), 'fundo pontilhado, sem o MiniMap e sem os controles da biblioteca');
 ok(await ev(`document.querySelectorAll('.rodape .zoom button').length`) === 3 && await ev(`(() => { const b = [...document.querySelectorAll('.rodape .zoom button')].map((e) => e.getBoundingClientRect()); const i = document.querySelector('.rodape .info').getBoundingClientRect(); return b.every((r, k) => k === 0 || r.top >= b[k - 1].bottom - 1) && b[0].left >= i.right; })()`), 'o zoom fica numa coluna no canto, separado da legenda');
@@ -118,7 +139,7 @@ ok(fila.mesmaLinha && fila.semSobrepor && Math.abs(fila.centro - fila.centroB) <
 ok(fila.mesmaAltura, 'cartões da linha dos revisores com a mesma altura');
 const volta = await ev(`(() => { const p = document.querySelector('.react-flow__edge-volta .react-flow__edge-path').getBoundingClientRect(); return { pl: p.left, cl: Math.min(...${JSON.stringify(revisores)}.map(id => document.querySelector('.react-flow__node[data-id="' + id + '"]').getBoundingClientRect().left)) }; })()`);
 ok(volta.pl < volta.cl - 10, `volta contorna os revisores pela esquerda (${JSON.stringify(volta)})`);
-ok(await ev(`[...document.querySelectorAll('.rotulo')].map(e => e.textContent).join('|')`) === (agents.some((n) => n.tipo === 'aceite') ? 'sim|viu funcionando|não · volta, máx. 2|faltou · volta' : 'sim|não · volta, máx. 2'), 'rótulos "sim" e da volta, e os do aceite no time que o tem');
+ok(await ev(`[...document.querySelectorAll('.rotulo')].map(e => e.textContent).join('|')`) === (agents.some((n) => n.tipo === 'aceite') ? [T.montar.modelo.setas.sim, T.montar.modelo.setas.viuFuncionando, T.montar.modelo.setas.nao, T.montar.modelo.setas.faltou] : [T.montar.modelo.setas.sim, T.montar.modelo.setas.nao]).join('|'),'rótulos "sim" e da volta, e os do aceite no time que o tem');
 // a volta sai da pílula do "Todos PASS?" (e não da borda invisível do nó, de 340 px) e chega ao cartão do builder
 const pontas = await ev(`(() => {
   const path = document.querySelector('.react-flow__edge-volta .react-flow__edge-path'), m = path.getScreenCTM(), L = path.getTotalLength();
@@ -173,7 +194,7 @@ const v1 = await vista();
 ok(foco.dentro && foco.rodapeLivre && Math.abs(foco.cx - foco.livre) < 40 && v1.z > vista0.z, `o cartão clicado vem para o centro da área livre, mais perto (${JSON.stringify({ ...foco, antes: vista0.z, depois: v1.z })})`);
 ok(await ev(`!!document.querySelector('.painel.aberto')`), `clique em "${rev.titulo}" abre o painel`);
 const txt = await ev(`document.querySelector('.painel').innerText`);
-ok(/O que faz/i.test(txt) && /Cuida de/i.test(txt) && (!rev.skills.length || txt.includes(rev.skills[0].n)) && /Responde/i.test(txt) && (!rev.regras.length || /Regras e evidências/i.test(txt)), 'painel mostra o que faz, cuida de, skills, responde e regras');
+ok(tem(txt, V.painel.oQueFaz) && tem(txt, V.painel.cuidaDe) && (!rev.skills.length || txt.includes(rev.skills[0].n)) && tem(txt, V.painel.responde) && (!rev.regras.length || tem(txt, V.painel.regras)),'painel mostra o que faz, cuida de, skills, responde e regras');
 if (rev.skills.some((s) => s.rede)) ok(await ev(`!!document.querySelector('.painel .sk.rede')`), 'skill de rede destacada');
 if (rev.regras.length) {
   ok(await ev(`!document.querySelector('.painel .d-regras').open`), 'regras começam recolhidas');
@@ -183,21 +204,21 @@ if (rev.regras.length) {
 }
 await foto('2-painel');
 await clicaEm('.painel .chip-no'); await dorme(300);
-ok(await ev(`document.querySelector('.painel h2').textContent`) === 'Builder', 'chip "recebe de" leva ao Builder');
+ok(await ev(`document.querySelector('.painel h2').textContent`) === T.montar.modelo.builder.titulo,'chip "recebe de" leva ao Builder');
 ok(await ev(`[...document.querySelectorAll('.react-flow__node.selected')].map((n) => n.dataset.id).join()`) === 'builder', 'o anel de seleção acompanha o painel');
 const b = D.nos.find((n) => n.id === 'builder');
 const tb = await ev(`document.querySelector('.painel').innerText`);
-ok(tb.includes(b.modelo) && tb.includes(b.exigido ? 'exigido' : 'não exigido') && /Validar/i.test(tb) && b.validar.every((c) => tb.includes(c))
-  && /Sempre para e pergunta antes de/i.test(tb) && b.sempre_parar.every((c) => tb.includes(c.replace(/`/g, ''))) && /Modelo da sessão/i.test(tb),
+ok(tb.includes(b.modelo) && tb.includes(b.exigido ? V.painel.eExigido : V.painel.naoExigido) && tem(tb, V.painel.validar) && b.validar.every((c) => tb.includes(c))
+  && tem(tb, V.painel.sempreParar) && b.sempre_parar.every((c) => tb.includes(c.replace(/`/g, ''))) && tem(tb, V.painel.modeloSessao),
   'painel do Builder mostra o modelo, se é exigido, o validar e o sempre parar');
 const vf = b.validar_final || [];
-ok(vf.length ? /Validar a cada rodada/i.test(tb) && /Validar no fim, uma vez/i.test(tb) && vf.every((c) => tb.includes(c)) : !/no fim, uma vez/i.test(tb),
+ok(vf.length ? tem(tb, V.painel.validarCadaRodada) && tem(tb, V.painel.validarFinal) && vf.every((c) => tb.includes(c)) : !tem(tb, V.painel.validarFinal),
   vf.length ? 'painel do Builder separa o validar de cada rodada e o do fim' : 'painel do Builder sem validar-final mostra só o Validar, como antes');
 await foto('2b-builder');
 if (lentes.length) {
   await ev(`[...document.querySelectorAll('.painel .chip-no')].find((b) => b.textContent.includes(${JSON.stringify(lentes[0].titulo)})).click()`); await dorme(700);
   const tl = await ev(`document.querySelector('.painel').innerText`);
-  ok(/Entra quando/i.test(tl) && /O que checa/i.test(tl), 'painel da lente mostra "Entra quando" e "O que checa"');
+  ok(tem(tl, V.painel.entraQuando) && tem(tl, V.painel.oQueCheca),'painel da lente mostra "Entra quando" e "O que checa"');
 }
 await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -221,11 +242,11 @@ ok(await ev(`document.querySelectorAll('.react-flow__node').length`) === D.nos.l
 
 // zoom pelos controles, reorganizar e ajustar ao redimensionar
 const z0 = await ev(`document.querySelector('.react-flow__viewport').style.transform`);
-await clicaEm('.rodape button[title="Aproximar"]'); await dorme(400);
+await clicaEm(APROXIMAR); await dorme(400);
 ok(await ev(`document.querySelector('.react-flow__viewport').style.transform`) !== z0, 'botão Aproximar muda o zoom');
-await clicaEm('.rodape button[title="Ajustar à tela"]'); await dorme(900);
+await clicaEm(AJUSTAR); await dorme(900);
 ok(await ev(`document.querySelector('${no('resumo')}').style.transform`) === antes, 'Ajustar à tela devolve o layout calculado');
-for (let i = 0; i < 3; i++) { await clicaEm('.rodape button[title="Aproximar"]'); await dorme(300); }
+for (let i = 0; i < 3; i++) { await clicaEm(APROXIMAR); await dorme(300); }
 const antesResize = await zoomAgora();
 await tela(1100, 720); await dorme(1000);
 const re = { z: await zoomAgora(), v: await nosVisiveis() };
@@ -234,11 +255,11 @@ await tela(1440, 900); await dorme(1000);
 
 // simulação: os passos, um a um
 await clicaEm('.bt-sim'); await dorme(900);
-ok(await ev(`document.querySelector('.passo.on .passo-num')?.textContent`) === `Passo 1 de ${D.simulacao.length}`, 'simulação começa no passo 1');
+ok(await ev(`document.querySelector('.passo.on .passo-num')?.textContent`) === passoDe(1), 'simulação começa no passo 1');
 ok(await ev(`(() => { const p = document.querySelector('.passo').getBoundingClientRect(); return [...document.querySelectorAll('.rodape .flut')].map((e) => e.getBoundingClientRect()).every((c) => !(p.left < c.right && p.right > c.left && p.top < c.bottom && p.bottom > c.top)); })()`), 'a caixa da simulação não cobre o rodapé');
 ok(await ev(`document.querySelector('.cartao.aceso')?.closest('.react-flow__node').dataset.id`) === D.simulacao[0].nos[0], `passo 1 acende "${D.simulacao[0].nos[0]}"`);
 await dorme(3000);
-ok(await ev(`document.querySelector('.passo-num').textContent`) === `Passo 2 de ${D.simulacao.length}`, 'avança sozinha para o passo 2');
+ok(await ev(`document.querySelector('.passo-num').textContent`) === passoDe(2), 'avança sozinha para o passo 2');
 const v2 = D.simulacao[1].via[0].join('->');
 ok(await ev(`document.querySelectorAll('.react-flow__edge.e-sim').length`) === 1 && await ev(`!!document.querySelector('.react-flow__edge.e-sim[data-id="${v2}"], [data-testid="rf__edge-${v2}"].e-sim')`), `passo 2 anima a aresta ${v2}`);
 const passos = [];
@@ -249,7 +270,7 @@ for (let i = 1; i < D.simulacao.length; i++) {
   await dorme(500);
   const s = D.simulacao[i];
   const r = await ev(`({ num: document.querySelector('.passo-num').textContent, txt: document.querySelector('.passo p').textContent, acesos: [...document.querySelectorAll('.cartao.aceso')].map(c => c.closest('.react-flow__node').dataset.id).sort(), sim: document.querySelectorAll('.react-flow__edge.e-sim').length, feitos: document.querySelectorAll('.cartao.feito').length })`);
-  const certo = r.num === `Passo ${i + 1} de ${D.simulacao.length}` && r.txt === s.txt && JSON.stringify(r.acesos) === JSON.stringify([...s.nos].sort()) && r.sim === (s.via || []).length;
+  const certo = r.num === passoDe(i + 1) && r.txt === s.txt && JSON.stringify(r.acesos) === JSON.stringify([...s.nos].sort()) && r.sim === (s.via || []).length;
   passos.push(certo ? 'ok' : `passo ${i + 1}: ${JSON.stringify(r)}`);
   if (i === iRev) {
     await foto('3-simulacao');
@@ -261,10 +282,10 @@ for (let i = 1; i < D.simulacao.length; i++) {
     ok(rostos.trabalha.length > 0 && rostos.trabalha.every((a) => a === 'trabalha') && rostos.fechados.length > 0 && rostos.fechados.every((t) => t !== 'none'),
       `na simulação, quem trabalha olha de um lado para o outro e quem terminou fecha os olhos (${JSON.stringify(rostos)})`);
   }
-  if (i < D.simulacao.length - 1) await clicaEm('.passo-bts button[aria-label="Próximo passo"]');
+  if (i < D.simulacao.length - 1) await clicaEm(PROXIMO);
 }
 ok(passos.every((p) => p === 'ok'), `simulação percorre os ${D.simulacao.length} passos com o texto, os nós acesos e as arestas certas${passos.some((p) => p !== 'ok') ? ': ' + passos.filter((p) => p !== 'ok').join(' | ') : ''}`);
-ok(await ev(`document.querySelector('.passo-bts button[aria-label="Próximo passo"]').disabled`), 'no último passo, "próximo" fica desligado');
+ok(await ev(`document.querySelector(${JSON.stringify(PROXIMO)}).disabled`), 'no último passo, "próximo" fica desligado');
 await clicaEm('.passo-bts .fim'); await dorme(500);
 ok(await ev(`!document.querySelector('.passo.on') && !document.querySelector('.cartao.aceso')`), 'Fechar encerra a simulação');
 
@@ -277,12 +298,22 @@ await ev(`document.querySelector('${no(agents[0].id)}').focus()`);
 await tecla('Enter', 13); await dorme(700);
 await tecla('ArrowRight', 39); await dorme(300);
 const aviso = await ev(`document.querySelector('[id^="react-flow__aria-live"]')?.textContent || ''`);
-ok(/^Cartão movido para a direita/.test(aviso), `mover um cartão pelo teclado avisa em pt-BR (${aviso})`);
+// o começo do aviso do dicionário, até o lado (no português, "Cartão movido para a direita")
+const movido = V.leitor.movido.slice(0, V.leitor.movido.indexOf('{lado}') + '{lado}'.length);
+ok(aviso.startsWith(frasear(movido, { lado: V.leitor.direita })), `mover um cartão pelo teclado avisa em pt-BR (${aviso})`);
 await tecla('Escape', 27); await dorme(800);
 
-// textos em pt-BR, inclusive os de leitor de tela da biblioteca
+// textos em pt-BR, inclusive os de leitor de tela da biblioteca. Numa página em inglês, as frases do dicionário são
+// inglês de propósito: ali se procuram as frases padrão da biblioteca (as do bundle da React Flow) e se confere que as
+// descrições do leitor de tela são as do dicionário
 const ingles = await ev(`(() => {
   const textos = [document.body.innerText, ...[...document.querySelectorAll('[aria-label], [title]')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('title')])].join('\\n');
+  if (${JSON.stringify(!/^pt\b/.test(T.lang))}) {
+    const desc = [...document.querySelectorAll('[id^="react-flow__node-desc"]')].map((e) => [e.textContent, ${JSON.stringify(V.leitor.no)}])
+      .concat([...document.querySelectorAll('[id^="react-flow__edge-desc"]')].map((e) => [e.textContent, ${JSON.stringify(V.leitor.aresta)}]));
+    return [...(textos.match(/Press enter or space to select|press delete to remove|Edge from|Moved selected node|React Flow/gi) || []),
+      ...desc.filter(([t, d]) => t !== d).map(([t]) => 'descrição do leitor de tela fora do dicionário: ' + t)];
+  }
   return textos.match(/\\b(Press|select|delete|attribution|controls|mini map|zoom in|zoom out|fit view|toggle|Loading|Close|Next|Previous|Moved|Edge from)\\b/gi) || [];
 })()`);
 ok(ingles.length === 0, `sem texto em inglês na página${ingles.length ? ': ' + [...new Set(ingles)].join(', ') : ''}`);

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Dev: executa de verdade o comando da foto escrito no laço, sem copiá-lo para cá, num repo temporário: a foto pega o
 // que está sem commit, guarda o conteúdo para o desfazer e muda quando algo muda. Sem modelo, de graça.
-// Uso: node scripts/verificar-foto.mjs. SKILL_MD=<caminho> troca o SKILL.md lido (padrão: o do laço).
+// Uso: node scripts/verificar-foto.mjs. SKILL_MD=<caminho> troca o arquivo lido (padrão: o do laço, skills/build-with-team/modes/build.md).
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SKILL = process.env.SKILL_MD ?? fileURLToPath(new URL('../skills/build-with-team/SKILL.md', import.meta.url));
+const SKILL = process.env.SKILL_MD ?? fileURLToPath(new URL('../skills/build-with-team/modes/build.md', import.meta.url));
 const falhas = [];
 const temporarias = [];
 process.on('exit', () => { for (const t of temporarias) try { rmSync(t, { recursive: true, force: true }); } catch {} });
@@ -17,12 +17,12 @@ const termina = () => { console.log(falhas.length ? `\n${falhas.length} falha(s)
 
 // ---------- o comando, tirado da skill ----------
 const texto = readFileSync(SKILL, 'utf8');
-const inicio = texto.indexOf('Tire a foto de antes');
+const inicio = texto.indexOf('Take the before snapshot');
 const FOTO = inicio < 0 ? null : texto.slice(inicio).match(/```bash\n([\s\S]*?)```/)?.[1].trim();
-ok(!!FOTO, `achei o bloco bash da seção "Tire a foto de antes" em ${SKILL}`);
+ok(!!FOTO, `achei o bloco bash da seção "Take the before snapshot" em ${SKILL}`);
 if (!FOTO) termina();
 ok(/git hash-object -w\b/.test(FOTO), 'a foto usa git hash-object -w, que guarda o conteúdo');
-if (falhas.length) { console.log('o SKILL.md ainda não tem git hash-object -w: sem isso a foto não guarda nada e os testes abaixo não fazem sentido'); termina(); }
+if (falhas.length) { console.log('o laço ainda não tem git hash-object -w: sem isso a foto não guarda nada e os testes abaixo não fazem sentido'); termina(); }
 
 // ---------- o repo de teste ----------
 const git = (d, ...a) => spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' });

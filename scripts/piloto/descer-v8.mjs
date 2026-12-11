@@ -3,7 +3,7 @@
 // Recusa, antes de mexer, um time em que o montar.mjs --conferir não passa, como um com a base v9 cortada num papel.
 // Em cada papel de .agents/team/ (e no adaptador dele em .claude/agents/ e .codex/agents/), troca o texto da base v9
 // pelo da v8, bloco a bloco, a partir da cópia congelada do molde v8 (molde-v8.md) e do molde de hoje
-// (skills/build-with-team-setup/references/papeis.md), e põe o marcador "molde v8". Depois acrescenta às Regras deste
+// (skills/build-with-team/references/papeis.md), e põe o marcador "molde v8". Depois acrescenta às Regras deste
 // projeto do revisor de testes (e ao team.json) uma regra que só repete uma regra nova da base, com uma evidência do
 // projeto, e anota as outras regras do projeto em <git-dir>/piloto-regras-que-ficam.txt, uma por linha, como
 // "<papel>.md: <regra>", para o contrato conferir que o update não as tirou. Uma regra do projeto que repete uma regra
@@ -23,10 +23,10 @@ const AQUI = fileURLToPath(new URL('.', import.meta.url)), RAIZ = resolve(AQUI, 
 const TIME = join(PROJ, '.agents', 'team')
 // as skills que as sessões usam: com PILOTO_ISOLADO, a cópia em .claude/skills do projeto, feita no começo da execução,
 // que é a que escreveu o time; sem ela, as desta pasta
-const SKILLS = existsSync(join(PROJ, '.claude', 'skills', 'build-with-team-setup', 'references', 'papeis.md')) ? join(PROJ, '.claude', 'skills') : join(RAIZ, 'skills')
-const MONTAR = join(SKILLS, 'build-with-team-show', 'scripts', 'montar.mjs')
+const SKILLS = existsSync(join(PROJ, '.claude', 'skills', 'build-with-team', 'references', 'papeis.md')) ? join(PROJ, '.claude', 'skills') : join(RAIZ, 'skills')
+const MONTAR = join(SKILLS, 'build-with-team', 'scripts', 'montar.mjs')
 const ler = (f) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n')
-const v8 = ler(join(AQUI, 'molde-v8.md')), v9 = ler(join(SKILLS, 'build-with-team-setup', 'references', 'papeis.md'))
+const v8 = ler(join(AQUI, 'molde-v8.md')), v9 = ler(join(SKILLS, 'build-with-team', 'references', 'papeis.md'))
 if (!/^# Molde dos papéis \(v8\)/.test(v8)) sair('o molde-v8.md não é o molde v8')
 if (!/^# Molde dos papéis \(v9\)/.test(v9)) sair('o molde de hoje não é o v9: este script só desce do v9 para o v8')
 if (!existsSync(join(TIME, 'team.md'))) sair(`não há time em ${TIME}`)

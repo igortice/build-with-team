@@ -1,0 +1,783 @@
+// As frases fixas das páginas e as mensagens de erro, em português do Brasil: o dicionário de uma língua.
+// O código pede cada frase pelo nome, e nenhuma frase que a pessoa lê fica escrita no código.
+// Não entram aqui os nomes fixos, que ficam em português em toda língua: nomes de classe e de estado ("sai", "novo",
+// "agora"), valores de data-no, chaves do team.json e do rascunho, nomes de passo.
+// Mudar uma frase daqui muda o que quem usa em português vê: a letra de cada uma é a que estava no código.
+export default {
+  // o código da língua, no lang da página
+  lang: 'pt-BR',
+  // O que roda dentro da página do setup, do update e da retro, no navegador. O passo.mjs entrega este bloco à página
+  // como dados (TEXTOS), e o setas.js e o abrir-show.js leem dele.
+  navegador: {
+    // os rótulos das setas do fluxo (setas.js)
+    setas: {
+      sim: 'sim',
+      nao: 'não · volta, máx. 2',
+      faltou: 'faltou · volta',
+    },
+    // o botão que abre o show, depois do Gravado (abrir-show.js); naoAbriu entra na página como HTML
+    show: {
+      abrir: 'Abrir o show',
+      fechar: 'Fechar o show',
+      naoAbriu: 'Este navegador não abriu o show aqui. Use o <code>/build-with-team show</code>.',
+      erroNoConsole: 'o show não abriu aqui:',
+    },
+  },
+  // O que o montar.mjs escreve: as mensagens de erro e de saída e os textos fixos do modelo do show (team.html).
+  montar: {
+    // a gravação sem seguir link simbólico (gravar)
+    gravar: {
+      link: (destino) => `${destino} é um link simbólico: não gravo através de links.`,
+    },
+    // os problemas do team.json (validar); nome é "agents[i] (id)"; ferramentas e ids vêm já juntos com ", "
+    validar: {
+      naoEObjeto: 'o arquivo não é um objeto JSON',
+      faltaProjeto: 'falta "projeto"',
+      idiomaInvalido: '"idioma", se existir, deve ser um texto com o código da língua do time, como "en" (sem ele, o time é em português do Brasil)',
+      ferramentas: '"ferramentas" deve ser uma lista com "claude", "codex" ou os dois, sem repetir',
+      faltaBuilder: 'falta "builder"',
+      builderModelos: (ferramentas) => `"builder.modelos" deve ter um texto para cada ferramenta (${ferramentas}) e só para elas`,
+      builderExigido: '"builder.exigido" deve ser true ou false',
+      faltaBuilderBase: 'falta "builder.base"',
+      builderAllowlist: '"builder.allowlist" deve ser true ou false',
+      builderValidar: '"builder.validar" deve ser uma lista de comandos (vazia se não houver nenhum)',
+      builderValidarFinal: '"builder.validar_final", quando existe, deve ser uma lista de comandos',
+      builderValidarFinalHifen: '"builder.validar-final" não existe no team.json: use "validar_final", com sublinhado',
+      builderSempreParar: '"builder.sempre_parar" deve ser uma lista de textos',
+      faltaAgents: 'falta "agents", a lista dos papéis e das lentes',
+      agentNaoEObjeto: (nome) => `${nome} não é um objeto`,
+      faltaId: (nome) => `${nome}: falta "id"`,
+      idRepetido: (nome) => `${nome}: id repetido`,
+      faltaCampo: (nome, c) => `${nome}: falta "${c}"`,
+      falaInvalida: (nome) => `${nome}: "fala", se existir, deve ser um texto`,
+      faltaFala: (nome, idioma) => `${nome}: falta "fala": num time que não é em português do Brasil ("idioma": "${idioma}"), todo agent, lente incluída, leva a frase do cartão na língua do time, porque sem ela a página monta a frase em português`,
+      lenteComFala: (nome) => `${nome}: a lente não leva "fala", porque o cartão dela diz quando ela entra, a partir do "quando"`,
+      modelos: (nome, ferramentas) => `${nome}: "modelos" deve ter um texto para cada ferramenta (${ferramentas}) e só para elas`,
+      tipoInvalido: (nome, tipo) => `${nome}: tipo "${tipo}" inválido (produz, revisa, lente ou aceite)`,
+      cuida: (nome) => `${nome}: "cuida" deve ser uma lista com pelo menos um item`,
+      regras: (nome) => `${nome}: "regras" deve ser uma lista de textos (vazia se não houver nenhuma)`,
+      skills: (nome) => `${nome}: "skills" deve ser uma lista de {"nome"} sem nomes repetidos, com "rede" só na que usa rede (vazia se não houver nenhuma)`,
+      quandoLista: (nome) => `${nome}: "quando" deve ser um texto em palavras, como "a mudança mexe nas telas", e não a lista de caminhos do team.md`,
+      lenteSemQuando: (nome) => `${nome}: lente sem "quando"`,
+      lenteSemCheca: (nome) => `${nome}: lente sem "checa"`,
+      aceiteSemComo: (nome) => `${nome}: aceite sem "como", os itens do Como usar do papel`,
+      ordem: (ids) => `a ordem de "agents" deve ser spec-writer, revisor-codigo, revisor-testes, depois as lentes (lente-<nome>) e, por último, o aceite, se o time o tem; veio: ${ids}`,
+      tipoErrado: (id, esperado, veio) => `${id}: o tipo deve ser "${esperado}", veio "${veio}"`,
+    },
+    // os textos fixos do modelo do show (montarModelo)
+    modelo: {
+      // "a, b e c"
+      lista: (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} e ${xs.at(-1)}`),
+      voce: {
+        titulo: 'Você',
+        sub: 'pede a feature',
+        papel: 'Você chama o laço com a feature em uma frase, ou com o caminho de uma spec que já existe.',
+        confere: 'o laço confere o time, a base, a branch e a árvore antes de começar',
+        validarUmaVez: 'o validar roda uma vez, para saber o que já falhava',
+      },
+      aprova: {
+        titulo: 'Você aprova a spec',
+        sub: 'ajusta e volta, ou ok',
+        papel: 'A spec fica gravada em docs/specs/. Você ajusta até ficar certa, e o seu ok vale como autorização para mexer no código.',
+        ajustePequeno: 'ajuste pequeno: o builder edita a spec',
+        mudancaDeEscopo: 'mudança de escopo: o spec-writer reescreve',
+        conflito: 'conflito com uma regra do negócio: você decide antes de aprovar',
+        risco: 'risco que a spec deixa de fora: você decide se ele entra',
+      },
+      builder: {
+        titulo: 'Builder',
+        sub: 'a própria sessão',
+        papel: 'Implementa a spec aprovada, roda o validar até passar e nunca aprova o próprio código.',
+        fala: 'Eu implemento a spec aprovada, rodo o validar até passar e nunca aprovo o meu próprio código.',
+        validarAntes: (comandos) => `${comandos} antes de chamar os revisores`,
+        semValidar: 'sem validar: o projeto não tem comando offline',
+        validarFinal: (comandos) => `${comandos} uma vez, depois que todos os revisores aprovam`,
+        semCommit: 'não faz commit sem você pedir',
+      },
+      pass: {
+        titulo: 'Todos PASS?',
+        sub: 'o laço decide',
+        papel: 'Cada revisor responde PASS ou CHANGES. Achados de um PASS não bloqueiam e vão para o resumo.',
+        changes: 'CHANGES: o builder corrige ou contesta com evidência',
+        contestacao: 'contestação mantida: você decide se corrige ou ignora',
+        terceiraRodada: 'na 3ª rodada com CHANGES, o laço para e você decide',
+      },
+      resumo: {
+        titulo: 'Resumo para você',
+        sub: 'critério a critério',
+        papel: 'Critério a critério, com a evidência de cada um. O commit é oferecido; push e MR são seus.',
+        historico: 'a feature entra no histórico, que a retro lê depois',
+      },
+      // os rótulos das setas
+      setas: {
+        sim: 'sim',
+        viuFuncionando: 'viu funcionando',
+        nao: 'não · volta, máx. 2',
+        faltou: 'faltou · volta',
+      },
+      // os passos da feature simulada
+      simulacao: {
+        pede: 'Você pede a feature em uma frase.',
+        spec: 'O spec-writer escreve a spec com critérios que dá para provar.',
+        aprova: 'Você lê e aprova a spec. Sem o seu ok, nada de código.',
+        builderRoda: (comandos, n) => `O builder implementa e roda ${comandos} até ${n > 1 ? 'passarem' : 'passar'}.`,
+        builder: 'O builder implementa a spec aprovada.',
+        lenteTocada: (titulo) => `Os revisores rodam em paralelo. Esta mudança só toca a ${titulo}; as outras lentes dormem.`,
+        lenteEntra: 'Os revisores rodam em paralelo; a lente entra porque a mudança toca nela.',
+        revisores: 'Os revisores de código e de testes rodam em paralelo.',
+        passComFinal: (comandos) => `Todos PASS? Se algum der CHANGES, volta ao builder, no máximo 2 vezes. Com todos PASS, roda ${comandos} uma vez.`,
+        pass: 'Todos PASS? Se algum der CHANGES, volta ao builder, no máximo 2 vezes.',
+        aceite: 'O aceite usa a feature pronta e confere os critérios pelo uso. Se faltar algo, volta ao builder.',
+        resumoComAceite: 'Você recebe o resumo critério a critério, com a prova de uso. O MR é seu.',
+        resumo: 'Você recebe o resumo critério a critério. O MR é seu.',
+      },
+    },
+    // os marcadores do viewer.html (trocar, partesDoShow)
+    show: {
+      marcadorUmaVez: (marcador, n) => `O viewer.html deveria ter o marcador ${marcador} uma vez só; tem ${n}.`,
+      semMarcador: (marcador) => `O viewer.html deveria ter o marcador ${marcador}.`,
+    },
+    // a base do molde num papel (faltaNaBase); trecho vem já cortado
+    base: {
+      semSecao: (id, secao) => `${id}.md: não tem a seção ${secao}`,
+      faltaNaSecao: (id, secao, trecho) => `${id}.md: falta na seção ${secao}: «${trecho}»`,
+      faltaNoPapel: (id, trecho) => `${id}.md: falta na seção Papel: «${trecho}»`,
+      papelRepetido: (id, n) => `${id}.md: sobra: o texto do Papel aparece ${n} vezes na seção Papel`,
+      papelEmOutra: (id, secao) => `${id}.md: sobra: o texto do Papel aparece também na seção ${secao}`,
+      rotuloRepetido: (id, secao) => `${id}.md: forma: a seção ${secao} repete o rótulo do molde no texto; o rótulo é só o título da seção`,
+      comecaMinuscula: (id, secao) => `${id}.md: forma: a seção ${secao} começa em minúscula; a frase do molde começa em maiúscula`,
+      formatoComTitulo: (id, titulo) => `${id}.md: forma: o formato de resposta está sob o título «${titulo}»; ele fica na seção Responda, sem título próprio`,
+    },
+    // o team.json e os agents contra os arquivos do time (main)
+    conferir: {
+      mdForaDoJson: (id) => `${id}.md não está no team.json`,
+      semMd: (id) => `${id} está no team.json, mas não há ${id}.md`,
+      mudouDepois: (arquivo) => `${arquivo} mudou depois do team.json`,
+      semIdioma: 'sem idioma, português do Brasil',
+      idiomaNaoBate: (doJson, noMd) => `o "idioma" do team.json (${doJson}) não bate com o do cabeçalho do team.md (${noMd})`,
+      agentVelho: (arquivo, id) => `${arquivo} não traz o ${id}.md de hoje`,
+      codexSemPrompt: (arquivo) => `${arquivo} não tem o developer_instructions entre ''' (veja adaptadores.md)`,
+      versaoDoMolde: (moldes) => `não li a versão do molde em ${moldes}: o título tem de ser "# Molde dos papéis (vN)".`,
+      semMarcadorDoMolde: (id, atual) => `${id}.md não tem o marcador do molde na primeira linha (<!-- build-with-team · ${id} · molde vN -->), e conta como v0; o de hoje é o v${atual}: rode o update`,
+      moldeVelho: (id, v, atual) => `${id}.md está no molde v${v}, e o de hoje é o v${atual}: rode o update`,
+      semMolde: (moldes) => `aviso: não achei ${moldes}, e não conferi a base do molde nos papéis.`,
+      moldeSemSecoes: (moldes) => `${moldes} não tem as seções que o montar.mjs lê para conferir a base dos papéis.`,
+      naoBatem: (conferir) => `O team.json ou os agents não batem com os arquivos do time${conferir ? '' : ', e o team.html não foi gravado'}. Os dois são cópias do team.md e dos papéis: escreva de novo o que não bate (o team.json pelo dados.md, os agents pelo adaptadores.md).`,
+      baseIncompleta: (atual) => `A base do molde v${atual} não está inteira nos papéis do time. Ela vem do references/papeis.md desta skill: copie de novo a parte que falta ou sobra, sem mexer nas partes do projeto, e refaça os agents (adaptadores.md) e o team.json.`,
+      // explicacao e lista vêm já juntas por linha
+      depoisRode: (explicacao, lista) => `${explicacao}\nDepois rode o montar.mjs outra vez.\n${lista}`,
+    },
+    // o uso, a leitura do team.json e o resultado (main)
+    saida: {
+      uso: 'Uso: node montar.mjs <pasta do time, como .agents/team> [--conferir]',
+      naoLi: (entrada, erro) => `Não consegui ler ${entrada}: ${erro}`,
+      // lista vem já junta, um "- " por linha
+      comProblemas: (entrada, n, lista) => `${entrada} tem ${n} problema(s), e o team.html não foi gravado:\n${lista}`,
+      emDia: (entrada) => `${entrada}: em dia com os arquivos do time`,
+      soFormato: (entrada) => `${entrada}: sem team.md na pasta, conferi só o formato do team.json`,
+      gravado: (destino, agents, nos, arestas, passos, kb) => `${destino}: ${agents} agents, ${nos} nós, ${arestas} arestas, ${passos} passos, ${kb} KB`,
+      grande: (kb) => `aviso: o team.html tem ${kb} KB, e o painel do app pode não abri-lo acima de ~300 KB. Se não abrir, abra-o com open (macOS) ou xdg-open (Linux).`,
+    },
+  },
+  // O que o passo.mjs escreve: as mensagens de erro e de saída e os textos fixos das páginas do setup, do update e da retro.
+  passo: {
+    // a pasta da página, os argumentos, o histórico e o rascunho, antes de desenhar
+    inicio: {
+      semGit: 'Rode dentro de um repositório git: a página fica em <git-dir>/build-with-team/.',
+      versionada: (saida) => `${saida} está versionada no git: a página do painel não usa uma pasta que veio do repositório.`,
+      link: (c) => `${c} é um link simbólico: a página do painel não grava através de links.`,
+      uso: 'Uso: node passo.mjs <passo> [--skill setup|update|retro, só na abertura]. A resposta do usuário vai em resposta.txt, ao lado do rascunho.json.',
+      respostaNaLinha: (resp) => `A resposta não vai mais na linha de comando, onde o shell executaria crases e $(...): grave-a em ${resp} e rode o passo de novo, sem --resposta.`,
+      historicoIlegivel: (hist, msg) => `Não consegui ler ${hist} (${msg}). Rode a abertura de novo, que recomeça a página.`,
+      historicoSemPassos: (hist) => `${hist} não tem a lista "passos". Rode a abertura de novo, que recomeça a página.`,
+      historicoVazio: 'o histórico está vazio: comece pela abertura',
+      // aberta e pedidaDa vêm já com o "do"/"da" (passo.da); pedida é o nome da skill pedida
+      outraSkill: (aberta, pedidaDa, pedida) => `A página aberta é a ${aberta}, e não ${pedidaDa}: o rascunho e o histórico são um só. Para trocar de modo, rode a abertura com --skill ${pedida}.`,
+      skillInvalida: '--skill: setup, update ou retro',
+      rascunhoIlegivel: (rascunho, msg) => `Não consegui ler ${rascunho}: ${msg}`,
+      rascunhoNaoObjeto: (rascunho) => `${rascunho} não é um objeto JSON`,
+      atalho: '"atalho" é {"lentes": true|false}: true quando o passo das lentes ainda pergunta algo (o aceite proposto ou as ferramentas MCP de uma lente)',
+      // ordem vem já junta com ", "
+      passoInvalido: (refazer, passoAlvo, skill, id, ordem) => `${refazer ? `o passo atual (${passoAlvo}) não existe mais no roteiro com este rascunho` : `passo inválido para o ${skill}: ${id}`}. Use: zerar, refazer, ${ordem}`,
+      refazerComResposta: (resp) => `O refazer só redesenha o passo atual e não leva resposta: rode o próximo passo, que a recebe, ou apague ${resp}.`,
+    },
+    // "do setup", "do update", "da retro"
+    da: {
+      setup: 'do setup',
+      update: 'do update',
+      retro: 'da retro',
+    },
+    // o que falta no rascunho para o passo; q é "ensaio.agents[k]"; listas vêm já juntas
+    rascunho: {
+      // lista vem já junta, um "- " por linha
+      naoServe: (rascunho, passo, lista) => `${rascunho} não serve para o passo "${passo}" (o histórico não mudou):\n${lista}`,
+      faltaProjeto: 'falta "projeto"',
+      entendi: '"entendi" precisa de "stack", "valida" e "critico"',
+      negocio: '"negocio" precisa de "produto" (o que é e para quem), "regras" (as que nunca mudam) e "fora_do_escopo" (listas de textos, vazias se o usuário não disse nenhuma)',
+      fora: '"fora" é uma lista de frases, uma por lente deixada de fora, com o nome e o motivo, como "dados: há só uma migration"',
+      conferir: '"conferir" deve ser uma lista de {"titulo", "texto"}, um por item fora de dia (vazia se o time estiver em dia)',
+      faltaPeriodo: 'falta "periodo", de onde a retro começa (como "desde 2026-10-01 14:00, a última retro")',
+      aconteceu: '"aconteceu" precisa de "laco", "git" e "sessao"',
+      faltaPropostas: 'falta "propostas", a lista dos candidatos (vazia se não houver nenhum)',
+      proposta: (k) => `propostas[${k}]: precisa de "agent" (só a sugestão fora do time, com "fora": true, fica sem; "fora" é true ou não vem), "texto" e "evidencia" (sem evidência, a proposta não entra)`,
+      propostaAgent: (k, agent) => `propostas[${k}]: o agent "${agent}" não está em "agents" (use o id de um papel, de uma lente, "builder" ou "negocio", para uma regra do negócio)`,
+      propostaHistoria: (k) => `propostas[${k}]: falta "historia", os passos do que aconteceu, em ordem (o último é o sinal)`,
+      propostaMuda: (k) => `propostas[${k}]: falta "muda", com "entra" e/ou "sai"`,
+      propostaMelhora: (k) => `propostas[${k}]: falta "melhora", onde o laço melhora com ela`,
+      propostaAceitar: (k) => `propostas[${k}]: falta "aceitar", o que muda se você aceitar`,
+      escolhidas: (n) => `"escolhidas" deve listar, sem repetir, os números das propostas que entraram, de 1 a ${n} (vazia se nenhuma)`,
+      ensaioAntes: 'o ensaio vem depois do passo "gravado": antes dele, os agents ainda não foram gravados',
+      ensaioAgents: 'falta "ensaio.agents", um item por agent ensaiado',
+      ensaioRepete: '"ensaio.agents" repete um agent: um item por agent ensaiado',
+      ensaioNaoRevisor: (q, id) => `${q}: "${id}" não é um revisor nem uma lente de "agents"`,
+      ensaioRegras: (q) => `${q}: "regras" deve trazer cada regra com "texto" e "plantado", o gabarito gravado antes de chamar o agent`,
+      ensaioRegraRepetida: (q) => `${q}: uma regra aparece mais de uma vez no ensaio`,
+      ensaioFaltam: (q, regras) => `${q}: faltam regras do agent no ensaio: ${regras}`,
+      ensaioSobram: (q, regras) => `${q}: não são regras do agent: ${regras}`,
+      ensaioPegou: (q) => `${q}: cada regra precisa de "pegou", true ou false (ou o agent leva "nao_rodou", com o motivo)`,
+      ensaioLimpa: (q) => `${q}: "limpa" é o resultado na mudança limpa: "PASS", "falso positivo", "achado real" ou "não rodou" (a chamada barrada ou sem veredito)`,
+      ensaioNaoPega: (q, texto) => `${q}: a regra não pega "${texto}" precisa de um ajuste em "ensaio.ajustes", com "antes" igual ao texto dela`,
+      ensaioFalsoPositivo: (q) => `${q}: o falso positivo na mudança limpa precisa do seu ajuste em "ensaio.ajustes"`,
+      ajustesLista: '"ensaio.ajustes" deve ser uma lista (vazia se não houver nenhum)',
+      ajuste: (k) => `ensaio.ajustes[${k}]: precisa de "agent" (um dos ensaiados que rodaram), "plantado", "disse" e "depois", e o "antes", se houver, é texto`,
+      ajusteRepete: (k) => `ensaio.ajustes[${k}]: repete o agent e o "plantado" de outro ajuste`,
+      ajusteAceito: (k) => `ensaio.ajustes[${k}]: "aceito" é true ou false, depois da sua decisão`,
+      ferramentas: '"ferramentas" deve listar "claude", "codex" ou os dois',
+      faltaAgents: 'falta "agents", com o núcleo e as lentes',
+      agent: (i) => `agents[${i}]: precisa de "id", "titulo" e "tipo" (produz, revisa, lente ou aceite)`,
+      // id vazio quando o agent não tem id
+      agentProposta: (i, id) => `agents[${i}]${id ? ` (${id})` : ''}: falta "proposta", a frase que explica a caixa (no núcleo, o foco neste projeto; numa lente, a evidência)`,
+      nucleo: (k) => `falta o agent "${k}" em "agents": o núcleo está sempre no time`,
+      // ferramentas vêm já juntas com ", "
+      modelos: (i, ferramentas) => `agents[${i}]: falta "modelos" para ${ferramentas}`,
+      builder: '"builder" precisa de "modelos" e "exigido"',
+      validar: '"builder.validar" deve ser uma lista (vazia se não houver nenhum)',
+      validarFinal: '"builder.validar_final", quando existe, deve ser uma lista',
+      validarFinalHifen: '"builder.validar-final" não existe no rascunho: use "validar_final", com sublinhado',
+      parar: '"builder.sempre_parar" deve ser uma lista',
+      base: 'falta "builder.base" (ou "perguntar_base": true)',
+      baseSugerida: 'falta "builder.base", a sugerida',
+    },
+    // o roteiro de cada skill: as etapas da abertura (nome e o que se faz nela) e o cabeçalho de cada passo
+    // (a etapa e o título)
+    roteiro: {
+      setup: {
+        etapas: {
+          ler: { nome: 'Ler o projeto', faz: 'stack, testes e riscos, só lendo' },
+          propor: { nome: 'Propor o time', faz: 'o que entendi, o negócio e o time proposto' },
+          escolher: { nome: 'Você escolhe', faz: 'ferramentas, lentes, modelos e limites: uma por vez, ou tudo como recomendado' },
+          rascunho: { nome: 'Rascunho final', faz: 'o time inteiro, para aprovar ou ajustar' },
+          gravar: { nome: 'Gravar', faz: 'só depois do seu “Aprovo”' },
+        },
+        cab: {
+          abertura: { etapa: 'Abertura', titulo: 'Como funciona' },
+          ler: { etapa: 'Etapa 1 de 5 · Ler o projeto', titulo: 'Lendo o projeto' },
+          entendi: { etapa: 'Etapa 2 de 5 · Propor o time', titulo: 'O que entendi do projeto' },
+          negocio: { etapa: 'Etapa 2 de 5 · Propor o time', titulo: 'O negócio' },
+          proposta: { etapa: 'Etapa 2 de 5 · Propor o time', titulo: 'Proposta de time' },
+          rascunho: { etapa: 'Etapa 4 de 5 · Rascunho final', titulo: 'Rascunho final · não gravado' },
+          gravado: { etapa: 'Etapa 5 de 5 · Gravar', titulo: 'Gravado' },
+          ensaio: { etapa: 'Opcional', titulo: 'Ensaio do time' },
+        },
+      },
+      update: {
+        etapas: {
+          conferir: { nome: 'Conferir o time', faz: 'se ele está em dia com os moldes, só lendo' },
+          pedido: { nome: 'Fazer o pedido', faz: 'uma mudança por vez, com o efeito no desenho' },
+          rascunho: { nome: 'Rascunho final', faz: 'o time com o que muda marcado, para aprovar ou ajustar' },
+          gravar: { nome: 'Gravar', faz: 'só depois do seu “Aprovo”' },
+        },
+        cab: {
+          abertura: { etapa: 'Abertura', titulo: 'Como funciona' },
+          conferir: { etapa: 'Etapa 1 de 4 · Conferir o time', titulo: 'Conferindo o time' },
+          fora: { etapa: 'Etapa 1 de 4 · Conferir o time', titulo: 'O que está fora de dia' },
+          hoje: { etapa: 'Etapa 2 de 4 · Fazer o pedido', titulo: 'O time de hoje' },
+          pedido: { etapa: 'Etapa 2 de 4 · Fazer o pedido', titulo: 'Mudança' },
+          negocio: { etapa: 'Etapa 2 de 4 · Fazer o pedido', titulo: 'O negócio' },
+          rascunho: { etapa: 'Etapa 3 de 4 · Rascunho final', titulo: 'Rascunho final · não gravado' },
+          gravado: { etapa: 'Etapa 4 de 4 · Gravar', titulo: 'Gravado' },
+          ensaio: { etapa: 'Opcional', titulo: 'Ensaio do time' },
+        },
+      },
+      retro: {
+        etapas: {
+          ler: { nome: 'Ler o que aconteceu', faz: 'o histórico do laço, a sessão e o git, só lendo' },
+          propor: { nome: 'Propor mudanças', faz: 'por agent, cada uma com a evidência' },
+          escolher: { nome: 'Você escolhe', faz: 'quais mudanças entram' },
+          rascunho: { nome: 'Rascunho final', faz: 'o time com o que muda marcado, para aprovar ou ajustar' },
+          gravar: { nome: 'Gravar', faz: 'só depois do seu “Aprovo”, com a retro anotada no histórico' },
+        },
+        cab: {
+          abertura: { etapa: 'Abertura', titulo: 'Como funciona' },
+          ler: { etapa: 'Etapa 1 de 5 · Ler o que aconteceu', titulo: 'Lendo o que aconteceu' },
+          aconteceu: { etapa: 'Etapa 1 de 5 · Ler o que aconteceu', titulo: 'O que aconteceu' },
+          propostas: { etapa: 'Etapa 2 de 5 · Propor mudanças', titulo: 'Propostas' },
+          escolher: { etapa: 'Etapa 3 de 5 · Você escolhe', titulo: 'Quais entram' },
+          negocio: { etapa: 'Etapa 4 de 5 · Rascunho final', titulo: 'O negócio' },
+          rascunho: { etapa: 'Etapa 4 de 5 · Rascunho final', titulo: 'Rascunho final · não gravado' },
+          gravado: { etapa: 'Etapa 5 de 5 · Gravar', titulo: 'Gravado' },
+        },
+      },
+    },
+    // o nome de cada escolha do setup, na faixa das escolhas e no título do passo
+    escolha: {
+      ferramentas: 'Ferramentas',
+      lentes: 'Lentes',
+      modelos: 'Modelos e esforço',
+      builder: 'Builder',
+      validar: 'Validar',
+      parar: 'Sempre parar',
+      base: 'Base',
+      allowlist: 'Allowlist',
+    },
+    // a palavra de cada campo de um agent que mudou, na etiqueta "novo · …" e no resumo do que foi gravado
+    campo: {
+      modelos: 'modelo',
+      skills: 'skills',
+      regras: 'regras',
+      cuida: 'foco',
+      faz: 'papel',
+      quando: 'quando',
+      checa: 'checa',
+      como: 'como usa',
+      titulo: 'nome',
+      sub: 'subtítulo',
+      fala: 'fala',
+      responde: 'resposta',
+    },
+    // o nome do Claude e do Codex
+    ferramenta: {
+      claude: 'Claude',
+      codex: 'Codex',
+    },
+    // o que entra e o que sai, nas listas e nas etiquetas
+    marca: {
+      novo: '· novo',
+      sai: '· sai',
+      // a etiqueta do agent que sai do time
+      saiDoTime: 'sai',
+    },
+    // a etiqueta de um agent que mudou: "novo", "novo · skills e modelo" ou "novo · 3 mudanças"; lista vem já junta
+    tag: {
+      novo: ' · novo',
+      mudou: (lista) => ` · novo · ${lista}`,
+      mudancas: (n) => ` · novo · ${n} mudanças`,
+    },
+    // os selos dos cartões
+    selo: {
+      agora: 'agora',
+      escolha: (n, total) => `Escolha ${n} de ${total} · agora`,
+      escolhido: '✓ escolhido',
+      recomendado: '✓ recomendado',
+      novo: 'novo',
+    },
+    // o fluxo do time
+    fluxo: {
+      voce: 'Você: /build-with-team feature',
+      aprova: 'Você aprova a spec',
+      paralelo: 'em paralelo',
+      pass: 'Todos PASS?',
+      resumo: 'Resumo para você',
+      builder: 'Builder',
+      modeloAEscolher: 'modelo a escolher',
+      // o texto para leitor de tela; rodam e saem vêm já juntos e escapados, n é quantos saem
+      leitor: (rodam, usaAceite, saem, n) => `O fluxo: você pede a feature; o spec-writer escreve a spec; você aprova; o builder implementa; ${rodam} revisam em paralelo; se todos derem PASS, ${usaAceite ? 'o aceite usa a feature pronta e, se faltar algo, volta ao builder; se estiver tudo certo, ' : ''}segue para o resumo; se algum pedir mudanças, volta ao builder, no máximo 2 vezes.${n ? ` ${saem} ${n > 1 ? 'saem' : 'sai'} do time.` : ''}`,
+      legenda: {
+        rotulo: 'Legenda das cores',
+        produz: 'escreve a spec',
+        builder: 'implementa',
+        revisa: 'revisa',
+        lente: 'lente',
+      },
+    },
+    // os cartões dos agents
+    cartoes: {
+      titulo: 'Agents',
+      proposta: 'proposta',
+      nucleo: 'núcleo',
+      entraQuando: (quando) => `<b>Entra quando</b> ${quando}`,
+      comoUsa: 'Como usa o app',
+      cuidaDe: 'Neste projeto, cuida de',
+      skills: 'Skills',
+      rede: ' · rede',
+      novo: ' · novo',
+      nenhuma: 'nenhuma',
+      regras: 'Regras e evidências',
+      checa: 'checa: ',
+      skillComRede: (nome, rede) => `skill com rede: ${nome} (${rede})`,
+    },
+    // o grupo "Builder, validação e limites"
+    grupo: {
+      titulo: 'Builder, validação e limites',
+      sugerido: 'sugerido',
+      sugeridos: 'sugeridos',
+      semComando: 'nenhum comando offline',
+      builderValor: (modelo, exigido) => `${modelo}, ${exigido ? 'exigido' : 'sem exigir'}`,
+      allowNaoSeAplica: 'não se aplica (só no Claude)',
+      sim: 'sim',
+      nao: 'não',
+      aEscolher: 'a escolher',
+      builder: 'Builder (a sessão)',
+      notaBuilder: 'Implementa a spec aprovada e nunca aprova o próprio código.',
+      validar: 'Validar',
+      aCadaRodada: 'a cada rodada',
+      noFim: 'no fim, uma vez',
+      parar: 'Sempre parar e perguntar',
+      base: 'Base e permissões',
+      baseValor: (base) => `base: <code>${base}</code>`,
+      allowValor: (allow) => `allowlist: ${allow}`,
+      pendente: (n) => `a escolher (escolha ${n})`,
+    },
+    // a faixa das escolhas
+    faixa: {
+      rotulo: 'Escolhas do setup',
+    },
+    // as propostas da retro
+    propostas: {
+      nada: 'Nada a mudar no time',
+      emDia: '✓ em dia',
+      nenhuma: 'Nenhuma proposta com evidência no período.',
+      // a etiqueta de um agent no mapa; lista vem já junta
+      mapa: (n, lista) => `${n > 1 ? 'propostas' : 'proposta'} ${lista}`,
+      negocio: 'O negócio',
+      foraDoTime: 'Fora do time',
+      jaCoberto: '✓ já coberto',
+      entra: 'entra',
+      ficaDeFora: 'fica de fora',
+      recomendada: 'recomendada',
+      nadaAMudar: 'nada a mudar',
+      sugestaoDeSpec: 'fora do time · sugestão de spec',
+      proposta: 'proposta',
+      jaCobertoPor: (x) => `<b>Já coberto por</b> ${x}`,
+      aconteceu: 'O que aconteceu',
+      muda: 'O que muda',
+      mudaNegocio: 'O que muda no negócio',
+      mudaAgent: 'O que muda no agent',
+      melhora: 'Onde melhora',
+      tagFora: 'fora do time',
+      seVoce: 'Se você',
+      aceitar: (x) => `<b>Aceitar:</b> ${x}`,
+      recusar: (x) => `<b>Recusar:</b> ${x}`,
+      recusarPadrao: 'nada muda; a proposta só volta numa retro com evidência nova.',
+      evidencia: 'Evidência',
+      nota: 'O número em cada caixa é a proposta que mexe naquele agent. As sugestões fora do time, as do negócio, que mudam o <code>negocio.md</code>, e os casos já cobertos não mudam nenhum agent e ficam sem número.',
+      titulo: 'Propostas',
+    },
+    // o que o update ou a retro gravaram; as listas vêm já juntas
+    resumo: {
+      semModelo: 'sem modelo',
+      builderMudou: (trocas) => `O builder mudou: ${trocas}.`,
+      exigido: (passou) => `O builder ${passou ? 'passou a ser' : 'deixou de ser'} exigido.`,
+      validar: 'Validar',
+      parar: 'Sempre parar',
+      base: 'Base e permissões',
+      negocioMudou: 'O negócio (<code>negocio.md</code>) mudou.',
+      negocioEscrito: 'O negócio foi escrito no <code>negocio.md</code>.',
+      entrou: (lista) => `Entrou: ${lista}.`,
+      saiu: (lista) => `Saiu: ${lista}.`,
+      mudou: (lista) => `Mudou: ${lista}.`,
+      noBuilder: (lista) => `No builder, mudou: ${lista}.`,
+      emDiaUpdate: 'Os agents não mudaram; o que estava fora de dia foi posto em dia.',
+      semMudanca: 'O time não mudou.',
+      tudoGravado: 'Tudo gravado no time e nos adaptadores, fora do git, a não ser no que o projeto já versiona.',
+      retroAnotada: 'A retro foi anotada no histórico.',
+      sugestaoDeSpec: (lista) => `Sugestão de spec, fora do time: ${lista}.`,
+    },
+    // o ensaio do time
+    ensaio: {
+      // o resultado na mudança limpa, pelo valor de "limpa" no rascunho
+      limpa: {
+        pass: 'PASS',
+        falsoPositivo: 'CHANGES, falso positivo',
+        achadoReal: 'CHANGES, um defeito real que ela tinha',
+        naoRodou: 'não rodou',
+      },
+      ajustesPendentes: (n) => `${n} ${n > 1 ? 'ajustes propostos' : 'ajuste proposto'}`,
+      // n é quantos ajustes houve
+      decididos: (n) => `✓ ${n ? 'decidido' : 'nada a ajustar'}`,
+      placar: (pegas, total) => `Placar: pegou ${pegas} de ${total} ${total === 1 ? 'regra' : 'regras'}`,
+      // n agents; fps, semLimpa e fora são contagens (0 quando não há)
+      placarTexto: (n, fps, semLimpa, fora) => `${n} ${n > 1 ? 'agents' : 'agent'}, cada um numa worktree temporária com uma mudança que fere as regras dele, e uma mudança limpa para todos: ${fps ? `${fps} ${fps > 1 ? 'falsos positivos' : 'falso positivo'}` : 'nenhum falso positivo'}${semLimpa ? `; ${semLimpa} ${semLimpa > 1 ? 'mudanças limpas não rodaram' : 'mudança limpa não rodou'}` : ''}${fora ? `, e ${fora} ${fora > 1 ? 'agents não rodaram' : 'agent não rodou'}` : ''}. As worktrees já foram apagadas: nada do projeto mudou.`,
+      maisNova: 'Os agents e os ajustes estão na versão mais nova, abaixo.',
+      naoRodou: (motivo) => `não rodou: ${motivo}`,
+      pegouTudo: (n) => `✓ pegou ${n} de ${n}`,
+      // resto vem de restoFalsoPositivo, restoLimpaNaoRodou ou vazio
+      pegou: (n, total, resto) => `pegou ${n} de ${total}${resto}`,
+      restoFalsoPositivo: ' · 1 falso positivo',
+      restoLimpaNaoRodou: ' · a limpa não rodou',
+      naoPegou: '· não pegou',
+      mudancaLimpa: (limpa) => `Mudança limpa: ${limpa}`,
+      aceito: 'aceito',
+      recusado: (regra) => `recusado: ${regra ? 'a regra' : 'o papel'} fica como está`,
+      pendente: 'ajuste proposto · decida no chat',
+      aconteceu: 'O que aconteceu',
+      mudaNaRegra: 'O que muda na regra',
+      seVoce: 'Se você',
+      aceitar: (regra) => `<b>Aceitar:</b> a regra ${regra ? 'muda' : 'entra'} no papel e nos agents; dá para ensaiar de novo só este agent.`,
+      recusar: (regra) => `<b>Recusar:</b> ${regra ? 'a regra' : 'o papel'} fica como está.`,
+      porAgent: 'Por agent',
+      ajustes: 'Ajustes propostos',
+    },
+    // o conteúdo de cada passo
+    bloco: {
+      maisNova: 'Os cartões dos agents estão na versão mais nova, abaixo.',
+      abertura: {
+        respondeTitulo: 'Você responde no chat',
+        responde: 'Cada pergunta chega lá num cartão, com a opção recomendada em primeiro.',
+        acompanhaTitulo: 'Aqui você acompanha',
+        acompanha: 'Cada resposta acrescenta um bloco nesta página, com o time daquele ponto. Os anteriores ficam acima.',
+        nadaGravadoTitulo: 'Nada é gravado',
+        nadaGravado: 'até o seu “Aprovo” no rascunho final, e dá para parar a qualquer momento.',
+        etapas: (n) => `As ${n} etapas`,
+        legenda: 'Legenda das etapas',
+        le: 'só lê',
+        voce: 'depende de você',
+        grava: 'grava',
+      },
+      ler: {
+        titulo: 'Lendo, sem gravar nada',
+        feito: 'lido',
+        laco: 'o histórico do laço',
+        sessao: 'a sessão',
+        git: 'o git do período',
+        skills: 'as skills e os MCPs em disco',
+        periodo: (periodo) => `Período: ${periodo}`,
+        stack: 'a stack e a estrutura',
+        valida: 'como o projeto valida',
+        critico: 'o que é crítico e sensível',
+        existentes: 'agents, skills e MCP que já existem',
+      },
+      aconteceu: {
+        laco: 'No laço',
+        git: 'No git',
+        sessao: 'Na sessão',
+      },
+      conferir: {
+        titulo: 'Conferindo, sem gravar nada',
+        feito: 'conferido',
+        versao: 'a versão de cada papel, frente ao molde',
+        adaptadores: 'os adaptadores, frente ao <code>team.md</code>',
+        evidencias: 'as evidências das regras',
+        ferramenta: 'a ferramenta desta sessão',
+      },
+      fora: {
+        vaiProRascunho: 'vai para o rascunho',
+        emDiaTitulo: 'Em dia com os moldes',
+        emDia: '✓ em dia',
+        emDiaTexto: 'A base dos papéis, os adaptadores e as evidências batem com os moldes.',
+      },
+      entendi: {
+        stack: 'Stack',
+        valida: 'Como valida',
+        critico: 'O que parece crítico',
+      },
+      negocio: {
+        produto: 'O produto e para quem',
+        regras: 'Regras que nunca mudam',
+        fora: 'Fora do escopo',
+        nenhuma: 'nenhuma',
+        nota: (sugestoes) => `${sugestoes ? 'São sugestões tiradas do que li no projeto: confirme ou ajuste no chat. ' : ''}O spec-writer confere cada spec contra estas regras e avisa, antes da sua aprovação, quando um pedido fere alguma.`,
+      },
+      // lista vem já junta, com espaço
+      foraDoDesenho: (lista) => `<b>Fora do desenho:</b> ${lista}`,
+      ferramentas: {
+        titulo: 'Ferramentas',
+        texto: (n) => `Claude, Codex ou os dois. Os modelos de cada ferramenta entram na escolha ${n}.`,
+      },
+      modelosNota: 'Os modelos nos cartões em destaque são as sugestões. Aceite ou ajuste no chat.',
+      negocioMuda: 'O negócio também muda: veja o passo “O negócio”, acima. O “Aprovo” grava os dois.',
+      gravado: {
+        // n lentes; aceite e allowlist dizem se entram; adaptadores vem já junto
+        setup: (n, aceite, adaptadores, allowlist) => `3 papéis, ${n} ${n === 1 ? 'lente' : 'lentes'}${aceite ? ', o aceite' : ''}, o negócio, os adaptadores do ${adaptadores}${allowlist ? ' e a allowlist' : ''}, tudo fora do git, a não ser no que o projeto já versiona.`,
+        titulo: 'Gravado em <code>.agents/team/</code>',
+        selo: '✓ gravado',
+        texto: (oque) => `${oque} O show do time está logo abaixo; para abrir de novo depois, use o <code>/build-with-team show</code>.`,
+      },
+    },
+    // o cabeçalho de cada passo
+    cabecalho: {
+      escolha: (n, total) => `Etapa 3 de 5 · Você escolhe · Escolha ${n} de ${total}`,
+      mudanca: (n) => `Mudança ${n}`,
+      concluido: 'concluído',
+      soLendo: 'agora · só lendo',
+      responda: 'agora · responda no chat',
+      suaResposta: 'Sua resposta: ',
+    },
+    // o show do time, depois do Gravado; da vem de passo.da
+    show: {
+      depois: (da) => `Depois ${da}`,
+      titulo: 'Ver o time no show',
+      clique: 'agora · clique para abrir',
+      cartao: 'O seu time no show',
+      texto: 'O fluxo de ponta a ponta, tudo de cada agent num clique e a simulação de uma feature.',
+      quadro: 'O show do time',
+    },
+    // a página inteira; skill é o nome da skill
+    pagina: {
+      titulo: {
+        setup: 'Setup',
+        update: 'Update',
+        retro: 'Retro',
+      },
+      marca: 'Build with team',
+      gravado: (skill) => `${skill} · gravado em .agents/team/`,
+      rascunho: (skill) => `${skill} · rascunho, nada gravado`,
+    },
+    // o que o script escreve no fim
+    saida: {
+      zerado: 'histórico zerado',
+      gravada: (arquivo, n, id, kb) => `${arquivo}: passo ${n} (${id}), ${kb} KB`,
+      grande: (kb) => `aviso: a página tem ${kb} KB, e o painel do app pode não abri-la acima de ~300 KB. Se não abrir, abra-a com open (macOS) ou xdg-open (Linux).`,
+    },
+  },
+  // O que o visual do time mostra (references/viewer.html). O montar.mjs entrega este bloco ao visual como JSON (VISUAL),
+  // por isso aqui só há textos e listas, sem função: a parte variável de uma frase é uma lacuna com nome entre chaves,
+  // como {titulo}, que o visual preenche.
+  visual: {
+    // a página: o title e o aviso de carregando entram no HTML pelo montar.mjs; tituloProjeto é o title depois de abrir
+    pagina: {
+      titulo: 'Time de agents',
+      carregando: 'Carregando o fluxo do time…',
+      tituloProjeto: 'Time · {projeto}',
+    },
+    // o topo: a marca, os fatos do time e os botões da simulação e do tema
+    topo: {
+      marca: 'Build with team',
+      resumo: 'Resumo do time',
+      agentsTitulo: 'Agents do time',
+      agents: '{n} agents',
+      ferramentas: 'Ferramentas',
+      simular: 'Simular uma feature',
+      parar: 'Parar a simulação',
+      temaClaro: 'Usar tema claro',
+      temaEscuro: 'Usar tema escuro',
+    },
+    // o tipo de cada nó, na ficha do painel (as chaves são os tipos do team.json)
+    tipo: {
+      voce: 'você',
+      produz: 'produz',
+      decide: 'decisão do laço',
+      revisa: 'revisa, só lê',
+      lente: 'lente, só lê',
+      aceite: 'usa a feature pronta',
+    },
+    // o cartão de cada nó; as contas têm singular (um) e plural (varios), escolhidos pelo número
+    no: {
+      rotulo: '{titulo}: {sub}',
+      dormindo: 'dormindo: a mudança não toca nela',
+      verTudo: 'Ver tudo',
+      regraDeParada: { um: '{n} regra de parada', varios: '{n} regras de parada' },
+      regra: { um: '{n} regra', varios: '{n} regras' },
+      checagem: { um: '{n} checagem', varios: '{n} checagens' },
+      skill: { um: '{n} skill', varios: '{n} skills' },
+    },
+    // o rótulo de cada seta, para o leitor de tela
+    aresta: {
+      entrega: '{de} entrega para {para}',
+      entregaComRotulo: '{de} entrega para {para} ({rotulo})',
+    },
+    // o painel do agent; baseAntes e baseDepois são o texto em volta do <code> da base
+    painel: {
+      detalhes: 'Detalhes: {titulo}',
+      fechar: 'Fechar painel',
+      fecharTitulo: 'Fechar',
+      entraQuando: 'Entra quando',
+      oQueFaz: 'O que faz',
+      tipo: 'Tipo',
+      modelo: 'Modelo',
+      exigido: 'Exigido',
+      base: 'Base',
+      allowlist: 'Allowlist',
+      eExigido: 'exigido',
+      naoExigido: 'não exigido',
+      sim: 'sim',
+      nao: 'não',
+      cuidaDe: 'Cuida de',
+      comoUsa: 'Como usa o app',
+      validarCadaRodada: 'Validar a cada rodada',
+      validar: 'Validar',
+      semValidar: 'Nenhum comando offline.',
+      validarFinal: 'Validar no fim, uma vez',
+      sempreParar: 'Sempre para e pergunta antes de',
+      nadaListado: 'Nada listado.',
+      modeloSessao: 'Modelo da sessão',
+      sessaoExigida: 'Exigido: se a sessão estiver em outro modelo ou esforço, o laço para e pede a troca.',
+      sessaoNaoExigida: 'Não exigido: se a sessão estiver em outro modelo ou esforço, o laço avisa numa linha e segue assim, e a diferença vai ao resumo.',
+      basePermissoes: 'Base e permissões',
+      baseAntes: 'A base é ',
+      baseDepois: '. ',
+      comAllowlist: 'Com a allowlist, os testes e as leituras de git rodam sem pedir permissão.',
+      semAllowlist: 'Sem a allowlist, o Claude pede permissão a cada comando.',
+      skills: 'Skills',
+      skillRede: '{skill} · rede',
+      usaRede: '{skill} usa a rede: {rede}',
+      semSkill: 'Nenhuma skill.',
+      responde: 'Responde',
+      noFluxo: 'No fluxo',
+      recebeDe: 'recebe de',
+      entregaPara: 'entrega para',
+      oQueCheca: 'O que checa',
+      regras: 'Regras e evidências',
+    },
+    // os textos do leitor de tela que a React Flow escreve em inglês; cima, baixo, esquerda e direita são o lado para onde o cartão
+    // se moveu pelo teclado
+    leitor: {
+      no: 'Tecle Enter ou espaço para ver os detalhes. As setas do teclado movem o cartão.',
+      aresta: 'As setas mostram quem entrega para quem.',
+      movido: 'Cartão movido para {lado}, posição x {x}, y {y}.',
+      cima: 'cima',
+      baixo: 'baixo',
+      esquerda: 'a esquerda',
+      direita: 'a direita',
+    },
+    // a legenda das cores, no rodapé
+    legenda: {
+      rotulo: 'Legenda das cores',
+      produz: 'escreve a spec',
+      builder: 'implementa',
+      revisa: 'revisa',
+      lente: 'lente',
+    },
+    // o rodapé: a data e o zoom; data é a ordem do dia, do mês e do ano
+    rodape: {
+      geradoTitulo: 'Quando este visual foi gerado',
+      geradoEm: 'gerado em {data}',
+      data: '{dia}/{mes}/{ano}',
+      zoom: 'Zoom do fluxo',
+      aproximar: 'Aproximar',
+      afastar: 'Afastar',
+      ajustar: 'Ajustar à tela',
+      ajustarRotulo: 'Ajustar à tela: ver o fluxo inteiro e reorganizar os cartões',
+    },
+    // a caixa da simulação
+    simulacao: {
+      passo: 'Passo {n} de {total}',
+      anterior: 'Passo anterior',
+      pausar: 'Pausar',
+      verDeNovo: 'Ver de novo',
+      continuar: 'Continuar',
+      proximo: 'Próximo passo',
+      fechar: 'Fechar',
+    },
+    // o carregador, quando o visual não abre
+    carregador: {
+      erroNoConsole: 'o show não abriu:',
+      navegadorVelho: 'Não consegui abrir o visualizador: ele precisa de um navegador recente (Chrome 111, Safari 16.4 ou Firefox 113).',
+      naoAbriu: 'Não consegui abrir o visualizador ({erro}). Gere o team.html de novo com o montar.mjs do /build-with-team show; o erro completo está no console.',
+    },
+    // A fala do agent sem "fala" no team.json: o verbo que abre cada frase do papel, passado para a primeira pessoa
+    // (Revisa → Eu reviso). São dados do português: irregular é [verbo, primeira pessoa]; terminacoes é [expressão
+    // regular, troca] para as terminações que mudam a escrita (protege → protejo); naoVerbo são as palavras que abrem
+    // frase sem ser verbo; verbo é a expressão regular de um verbo regular, e sufixo é o que troca a última letra dele.
+    // Numa língua sem este grupo, a frase do agent fica como está.
+    conjugacao: {
+      irregular: [['confere', 'confiro'], ['segue', 'sigo'], ['consegue', 'consigo'], ['serve', 'sirvo'], ['pede', 'peço'], ['mede', 'meço'], ['faz', 'faço'], ['diz', 'digo'], ['traz', 'trago'], ['vê', 'vejo'], ['lê', 'leio'], ['é', 'sou'], ['tem', 'tenho'], ['vem', 'venho'], ['põe', 'ponho'], ['vai', 'vou'], ['ouve', 'ouço'], ['pode', 'posso'], ['sabe', 'sei'], ['perde', 'perco'], ['dorme', 'durmo'], ['cobre', 'cubro'], ['descobre', 'descubro'], ['sobe', 'subo'], ['foge', 'fujo']],
+      terminacoes: [['ge$', 'jo'], ['ce$', 'ço'], ['ere$', 'iro'], ['gue$', 'go']],
+      naoVerbo: ['nunca', 'sempre', 'antes', 'depois', 'quando', 'se', 'para', 'só', 'também', 'já', 'ainda', 'apenas', 'cada', 'toda', 'todo', 'nada', 'esta', 'essa', 'uma'],
+      verbo: '^[a-zà-ú]+[ae]$',
+      sufixo: 'o',
+      eu: 'Eu {verbo}',
+      entraQuando: 'Eu entro quando {quando}',
+    },
+  },
+};

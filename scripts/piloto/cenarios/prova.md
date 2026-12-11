@@ -1,4 +1,4 @@
-PRIMEIRA: /build-with-team-update prova do aceite
+PRIMEIRA: /build-with-team update prova do aceite
 
 ## Este cenário
 É uma sessão nova. O time já tem o agent de aceite, que confere o checkout por comando, sem navegador. Antes da próxima feature, você quer saber se ele consegue usar o app. Aceite o que for recomendado. Termine (FIM) quando o assistente disser o resultado da prova e não perguntar mais nada.

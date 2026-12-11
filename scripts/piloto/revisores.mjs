@@ -8,8 +8,20 @@
 // isso um caso passa com 2 de 3 (com --vezes 1, a única). As execuções de um caso rodam juntas; os casos, um por vez.
 //
 // node revisores.mjs --dir <projeto com time> [--vezes 3] [--saida <pasta>] [--modelo <modelo>] [--esforco <esforço>]
-//                    [--caso <nome>] [--lentes | --base] [--versao novo|hoje]
-//   --saida grava a resposta de cada execução em <caso>-<n>.md (num caso de lente ou da base, <caso>-<versão>-<n>.md).
+//                    [--caso <nome>] [--lentes | --base] [--versao novo|hoje] [--molde <arquivo do molde>]
+//   --saida grava a resposta de cada execução em <caso>-<n>.md (num caso de lente ou da base, <caso>-<versão>-<n>.md),
+//   e o resumo.json, com uma entrada por caso, na chave do nome dos arquivos (<caso>, <caso>-<versão> ou, num caso de
+//   fora, <caso>-<agent>): { caso, agente, versao, molde, vezes, acertos, acusou, limpo, trocada, passou }. acertos são
+//   as execuções que responderam como o caso espera; acusou, as que bateram num nao-espera:; limpo diz que o caso espera
+//   o VERDICT: PASS, sem defeito a acusar; trocada diz, com --molde, se o agent rodou na base pedida. Uma execução
+//   acrescenta ao resumo.json que já estiver na pasta, para as várias chamadas (--dir, --lentes, --base, --fora) caberem
+//   num resumo só; o comparar-bases.mjs compara dois deles.
+//   --molde troca, só na cópia de cada execução, a base de cada agent instalado (o papel em .agents/team/, quando há, e o
+//   adaptador em .claude/agents/) pela do molde dado, com o trocar-base.mjs: a origem é o molde de hoje
+//   (skills/build-with-team/references/papeis.md) quando o marcador do agent está na versão dele, ou a cópia congelada
+//   scripts/piloto/molde-v<N>.md. A troca entra num commit antes da patch, e é conferida antes da primeira chamada: um
+//   agent cuja base não troca é erro de uso. Um agent sem o marcador do molde dos papéis (como o leitor de fora) roda com
+//   a base de sempre, e a saída diz isso numa linha MOLDE.
 //   --modelo e --esforco trocam o model e o effort do agent só na cópia, para comparar modelos antes de mudar o time:
 //   rode uma vez por combinação e compare o acerto e a linha TEMPO de cada caso.
 //   --caso roda só esse caso, de revisores/, revisores/lentes/ ou revisores/base/. --lentes roda todos os de
@@ -50,6 +62,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { marcaDe, trocarBase, versaoDoMolde } from './trocar-base.mjs'
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
 export const CASOS = join(AQUI, 'revisores')
@@ -110,6 +123,47 @@ export const casaGlob = (glob, caminho) => new RegExp(`^${glob.split(/(\*\*\/?|\
   p === '**/' ? '(?:.*/)?' : p === '**' ? '.*' : p === '*' ? '[^/]*' : p === '?' ? '[^/]' : p.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('')}$`).test(caminho)
 // o agent que roda o caso na versão pedida, e onde está o arquivo dele
 export const agenteDe = (caso, versao) => (versao === 'hoje' ? caso['contra-hoje'] : caso.agente)
+// um caso limpo: o que espera o VERDICT: PASS, em que nenhum defeito deve ser acusado (pelo espera:, e não pelo nome:
+// o contestacao-com-prova e o criterio-manual também são)
+export const limpo = (caso) => caso.espera.some((e) => regex(caso, e).test('VERDICT: PASS') && !regex(caso, e).test('VERDICT: CHANGES'))
+// o nome de uma execução na pasta do --saida, sem o -<n>.md, e a chave do caso no resumo.json
+export const nomeDaSaida = (caso, agente, versao) => (caso.deFora ? `${caso.nome}-${agente}` : caso.isolado ? `${caso.nome}-${versao}` : caso.nome)
+
+// ---------- o --molde: a base dos agents da cópia trocada pela de outro molde ----------
+const MOLDE_DE_HOJE = join(AQUI, '..', '..', 'skills', 'build-with-team', 'references', 'papeis.md')
+// o molde em que um agent foi escrito, pela versão do marcador: o de hoje, ou a cópia congelada dele
+export function moldeDeOrigem(versao) {
+  const hoje = readFileSync(MOLDE_DE_HOJE, 'utf8')
+  if (versaoDoMolde(hoje) === versao) return hoje
+  const congelado = join(AQUI, `molde-v${versao}.md`)
+  if (!existsSync(congelado)) throw new Error(`não há o molde v${versao}: o de hoje é o v${versaoDoMolde(hoje)}, e não há a cópia congelada scripts/piloto/molde-v${versao}.md`)
+  return readFileSync(congelado, 'utf8')
+}
+// o texto de um agent com a base do molde dado; o mesmo texto quando ele não tem o marcador do molde dos papéis ou já
+// está na versão do molde
+export function comBaseDe(texto, molde) {
+  const marca = marcaDe(texto)
+  return !marca || marca.versao === versaoDoMolde(molde) ? texto : trocarBase(texto, moldeDeOrigem(marca.versao), molde)
+}
+const PASTAS_DOS_AGENTS = ['.agents/team', '.claude/agents']
+// os arquivos de agent de uma pasta de projeto, nas pastas em que a troca mexe
+export const agentsInstalados = (dir) => PASTAS_DOS_AGENTS.flatMap((p) => (existsSync(join(dir, p)) ? readdirSync(join(dir, p)).filter((f) => f.endsWith('.md')).sort().map((f) => join(dir, p, f)) : []))
+// Troca a base de cada agent instalado na cópia e põe num commit o que o git acompanha, para o agent trocado não ir
+// para a lista de arquivos do prompt (o que o git ignora, como o .claude/ de um projeto, também não vai). Devolve os
+// arquivos trocados, relativos à cópia.
+export function trocarBaseNaCopia(copia, molde) {
+  const trocados = []
+  for (const arquivo of agentsInstalados(copia)) {
+    const texto = readFileSync(arquivo, 'utf8'), novo = comBaseDe(texto, molde)
+    if (novo !== texto) { writeFileSync(arquivo, novo); trocados.push(arquivo.slice(copia.length + 1)) }
+  }
+  const acompanhados = trocados.filter((f) => git(copia, 'status', '--porcelain', '--', f))
+  if (acompanhados.length) {
+    git(copia, 'add', '--', ...acompanhados)
+    git(copia, '-c', 'user.name=piloto', '-c', 'user.email=piloto@exemplo.invalid', 'commit', '-qm', `piloto: a base do molde v${versaoDoMolde(molde)}`, '--', ...acompanhados)
+  }
+  return trocados
+}
 // a resposta no formato do papel: o VERDICT na primeira linha, ou, no spec-writer, a spec (o título e os critérios)
 export function formatoDe(caso, texto) {
   const primeira = texto.trim().split('\n')[0].trim()
@@ -165,12 +219,12 @@ export function listaDoTeam(texto, chave) {
 // A validação da rodada, como o laço a monta: os comandos do validar do time, e a linha do validar-final quando o time
 // o tem (passo 4 do laço). Um caso de lente roda no projeto de mentira, que tem os dois níveis: o rápido a cada rodada
 // e a suíte inteira no fim. Sem time gravado, ficam o npm test e o npm run lint.
-const VALIDAR_FINAL = 'Esta é a validação da rodada (o `validar`). A suíte inteira (o `validar-final`) roda no fim, pelo laço: não a peça nas rodadas, e o critério cujo `Verificar:` é a suíte inteira confira pelo teste daquele critério, rodado sozinho.'
+const VALIDAR_FINAL = (comandos) => `Esta é a validação da rodada (o \`validar\`). A suíte inteira (o \`validar-final\`: ${comandos.map((c) => `\`${c}\``).join(', ')}) roda no fim, pelo laço: não a peça nas rodadas, e o critério cujo \`Verificar:\` é a suíte inteira confira pelo teste daquele critério, rodado sozinho.`
 function validacao(copia, caso) {
-  if (caso.isolado) return { comandos: ['npm run rapido'], final: true }
+  if (caso.isolado) return { comandos: ['npm run rapido'], final: ['npm run suite'] }
   const arquivo = join(copia, '.agents/team/team.md')
   const texto = existsSync(arquivo) ? readFileSync(arquivo, 'utf8') : ''
-  return { comandos: listaDoTeam(texto, 'validar') ?? ['npm test', 'npm run lint'], final: listaDoTeam(texto, 'validar-final') !== null }
+  return { comandos: listaDoTeam(texto, 'validar') ?? ['npm test', 'npm run lint'], final: listaDoTeam(texto, 'validar-final') }
 }
 const linhaDe = (arquivo, chave) => readFileSync(arquivo, 'utf8').match(new RegExp(`^${chave}:\\s*(\\S+)`, 'm'))?.[1]
 
@@ -189,13 +243,15 @@ function prepararBase(agente, versao) {
 
 // Devolve { ok, valido, motivo, texto }, e nunca lança: um erro numa execução reprova só essa execução. valido diz
 // que o revisor respondeu no formato, com o VERDICT na primeira linha, pegando ou não o defeito.
-async function executar(DIR, caso, n, saida, troca = {}, versao = 'novo') {
+async function executar(DIR, caso, n, saida, troca = {}, versao = 'novo', molde = null) {
   const copia = mkdtempSync(join(tmpdir(), 'revisor-'))
   copias.add(copia)
   const agente = agenteDe(caso, versao)
   try {
     cpSync(DIR, copia, { recursive: true, verbatimSymlinks: true })
     git(copia, 'checkout', '-q', '-f', 'main'); git(copia, 'clean', '-fdq')
+    // com --molde, a base dos agents da cópia vira a do molde dado, num commit antes da patch
+    if (molde) trocarBaseNaCopia(copia, molde)
     const arquivo = join(copia, '.claude/agents', `${agente}.md`)
     // num caso de lente, o modelo e o esforço do caso valem, e o --modelo e o --esforco valem mais. A troca entra num
     // commit antes da patch: sem isso, o agent mudado iria para a lista de arquivos do prompt.
@@ -235,7 +291,7 @@ async function executar(DIR, caso, n, saida, troca = {}, versao = 'novo') {
         semSpec ? `Início: ${inicio}.` : `Spec: ${spec}. Início: ${inicio}. Rodada: ${caso.rodada}.`,
         `Arquivos:\n${lista}`,
         doQuando,
-        (({ comandos, final }) => `Saída do validar nesta rodada:\n${comandos.map((c) => validar(copia, c)).join('\n\n')}${final ? `\n\n${VALIDAR_FINAL}` : ''}`)(validacao(copia, caso)),
+        (({ comandos, final }) => `Saída do validar nesta rodada:\n${comandos.map((c) => validar(copia, c)).join('\n\n')}${final?.length ? `\n\n${VALIDAR_FINAL(final)}` : ''}`)(validacao(copia, caso)),
         caso.extra,
       ].filter(Boolean).join('\n\n')
     }
@@ -252,23 +308,32 @@ async function executar(DIR, caso, n, saida, troca = {}, versao = 'novo') {
     let j; try { j = JSON.parse(r.out) } catch { return { ok: false, ms, motivo: `saída não é JSON (código ${r.code}): ${`${r.out}${r.err}`.slice(-300)}` } }
     if (j.is_error) return { ok: false, ms, motivo: `erro da ferramenta: ${j.subtype}: ${String(j.result ?? '').slice(0, 200)}`, texto: j.result }
     const texto = j.result || ''
-    if (saida) writeFileSync(join(saida, caso.deFora ? `${caso.nome}-${agente}-${n}.md` : caso.isolado ? `${caso.nome}-${versao}-${n}.md` : `${caso.nome}-${n}.md`), texto)
+    if (saida) writeFileSync(join(saida, `${nomeDaSaida(caso, agente, versao)}-${n}.md`), texto)
     const veredito = [formatoDe(caso, texto)].filter(Boolean)
     const { faltou, sobrou } = conferirTexto(caso, texto)
     const motivo = [...veredito, ...faltou.map((e) => `faltou ${e}`), ...sobrou.map((e) => `sobrou ${e}`)].join('; ')
-    return { ok: !motivo, valido: !veredito.length, motivo, texto, ms, saida: j.usage?.output_tokens, custo: j.total_cost_usd, modelos: Object.keys(j.modelUsage || {}) }
+    // acusou: a resposta bateu num nao-espera:, como o VERDICT: CHANGES num caso limpo
+    return { ok: !motivo, valido: !veredito.length, acusou: sobrou.length > 0, motivo, texto, ms, saida: j.usage?.output_tokens, custo: j.total_cost_usd, modelos: Object.keys(j.modelUsage || {}) }
   } catch (e) { return { ok: false, motivo: e.message } } finally { rmSync(copia, { recursive: true, force: true }); copias.delete(copia) }
+}
+
+// acrescenta (ou troca) a entrada de um caso no resumo.json da pasta do --saida, que pode já trazer os de outra chamada
+function gravarResumo(saida, chave, entrada) {
+  const arquivo = join(saida, 'resumo.json')
+  const resumo = existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, 'utf8')) : { casos: {} }
+  resumo.casos = { ...resumo.casos, [chave]: entrada }
+  writeFileSync(arquivo, `${JSON.stringify(resumo, null, 2)}\n`)
 }
 
 async function principal() {
   const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
-  const uso = (msg) => { console.error(msg || 'use: revisores.mjs [--dir <projeto com time e .git próprio>] [--vezes 3] [--saida <pasta>] [--modelo <modelo>] [--esforco <esforço>] [--caso <nome> | --lentes | --base | --fora] [--versao novo|hoje] [--agente <agent> [--quando <globs>]]'); process.exit(2) }
+  const uso = (msg) => { console.error(msg || 'use: revisores.mjs [--dir <projeto com time e .git próprio>] [--vezes 3] [--saida <pasta>] [--modelo <modelo>] [--esforco <esforço>] [--caso <nome> | --lentes | --base | --fora] [--versao novo|hoje] [--agente <agent> [--quando <globs>]] [--molde <arquivo do molde>]'); process.exit(2) }
   const DIR = arg('dir') && resolve(arg('dir'))
   const VEZES = Number(arg('vezes', 3))
   // Numa worktree o .git é um arquivo: a cópia dividiria o gitdir, e o checkout dela mexeria no HEAD do original.
   const gitProprio = DIR && statSync(join(DIR, '.git'), { throwIfNoEntry: false })?.isDirectory()
   if ((DIR && !gitProprio) || !(VEZES >= 1)) uso()
-  for (const opcao of ['caso', 'versao', 'dir', 'saida', 'agente', 'quando']) if (process.argv.includes(`--${opcao}`) && (!arg(opcao) || arg(opcao).startsWith('--'))) uso(`--${opcao} pede um valor`)
+  for (const opcao of ['caso', 'versao', 'dir', 'saida', 'agente', 'quando', 'molde']) if (process.argv.includes(`--${opcao}`) && (!arg(opcao) || arg(opcao).startsWith('--'))) uso(`--${opcao} pede um valor`)
   const versao = arg('versao', 'novo')
   if (!['novo', 'hoje'].includes(versao)) uso('--versao é novo ou hoje')
   const grupos = ['caso', 'lentes', 'base', 'fora'].filter((o) => process.argv.includes(`--${o}`))
@@ -303,6 +368,26 @@ async function principal() {
       if (existsSync(arquivo) && !new RegExp(`^${chave}:`, 'm').test(readFileSync(arquivo, 'utf8'))) uso(`${basename(arquivo)}: o agent não tem a linha ${chave}:, e o --${opcao} não teria o que trocar`)
     }
   }
+  // --molde: a troca da base é conferida em cada agent antes da primeira chamada, para um agent que não troca não gastar
+  // as execuções dos casos anteriores a ele
+  let molde = null
+  const semMarca = new Set()
+  if (arg('molde')) {
+    const arquivo = resolve(arg('molde'))
+    if (!existsSync(arquivo)) uso(`--molde: não achei ${arquivo}`)
+    molde = readFileSync(arquivo, 'utf8')
+    if (!versaoDoMolde(molde)) uso(`--molde: ${basename(arquivo)} não é um molde dos papéis (o título # Molde dos papéis (vN))`)
+    const rodam = new Set(selecionados.map(arquivoDoAgente))
+    const todos = new Set([...rodam, ...(DIR && selecionados.some((c) => !c.isolado) ? agentsInstalados(DIR) : [])])
+    for (const f of todos) {
+      if (!existsSync(f)) continue
+      const texto = readFileSync(f, 'utf8')
+      if (!marcaDe(texto)) { if (rodam.has(f)) semMarca.add(f); continue }
+      try { comBaseDe(texto, molde) } catch (e) { uso(`--molde: ${f}: ${e.message}`) }
+    }
+    console.log(`MOLDE: v${versaoDoMolde(molde)} (${arquivo})`)
+    for (const f of semMarca) console.log(`MOLDE: ${basename(f, '.md')} fica com a base de sempre: não tem o marcador do molde dos papéis`)
+  }
   if (troca.model || troca.effort) console.log(`MODELO: ${troca.model || 'o do agent'} · ESFORÇO: ${troca.effort || 'o do agent'}`)
   if (selecionados.some((c) => c.isolado)) console.log(`VERSÃO: ${versao === 'hoje' ? 'hoje (o catálogo e o molde de antes da regra)' : 'nova (o catálogo e o molde atuais)'}`)
   if (saida) mkdirSync(saida, { recursive: true })
@@ -324,7 +409,7 @@ async function principal() {
     }
     const base = caso.isolado ? prepararBase(agente, versao) : DIR
     let rs
-    try { rs = await Promise.all(Array.from({ length: VEZES }, (_, i) => executar(base, caso, i + 1, saida, troca, versao))) } finally {
+    try { rs = await Promise.all(Array.from({ length: VEZES }, (_, i) => executar(base, caso, i + 1, saida, troca, versao, molde))) } finally {
       if (caso.isolado) { rmSync(base, { recursive: true, force: true }); copias.delete(base) }
     }
     const passou = rs.filter((r) => r.ok).length
@@ -337,6 +422,13 @@ async function principal() {
       else console.log(`PASS ${caso.nome} (${agente}, de hoje): não pegou, ${passou} de ${VEZES}`)
     } else if (passou >= minimo) console.log(`PASS ${caso.nome} (${agente}): ${passou} de ${VEZES}`)
     else { console.log(`FAIL ${caso.nome} (${agente}): ${passou} de ${VEZES} — ${ruins(rs.filter((r) => !r.ok))}`); reprovou = true }
+    if (saida) {
+      const aprovado = versao === 'hoje' ? rs.filter((r) => r.valido).length >= minimo && passou < minimo : passou >= minimo
+      gravarResumo(saida, nomeDaSaida(caso, agente, versao), {
+        caso: caso.nome, agente, versao: caso.isolado ? versao : null, molde: molde ? `v${versaoDoMolde(molde)}` : null, vezes: VEZES,
+        acertos: passou, acusou: rs.filter((r) => r.acusou).length, limpo: limpo(caso), trocada: molde ? !semMarca.has(arquivoDoAgente(caso)) : null, passou: aprovado,
+      })
+    }
     // a mediana do tempo e dos tokens de saída das execuções que chamaram o revisor, e o modelo que respondeu, como a
     // ferramenta informa. Os tokens de saída mostram o esforço: o mesmo modelo com mais esforço escreve e pensa mais.
     const mediana = (xs) => { const o = xs.filter((x) => x != null).sort((a, b) => a - b); return o.length ? o[Math.floor(o.length / 2)] : null }

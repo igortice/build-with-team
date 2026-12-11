@@ -8,9 +8,11 @@
 // entra como confiável e com escrita na pasta).
 //
 // node driver.mjs --tool claude|codex --dir <projeto> --cenario <arquivo.md> --log <saida.md>
-//                 [--primeira "<mensagem>"] [--max 40] [--retomar <session-id>] [--setting-sources <fontes>]
+//                 [--primeira "<mensagem>"] [--max 40] [--retomar <session-id>] [--setting-sources <fontes>] [--lingua pt|en]
 //   --setting-sources vai a cada chamada do claude da sessão testada (não ao simulador). Com project,local, a sessão não
 //   carrega as skills e a configuração do usuário, e usa só as do projeto: é como o rodar.sh testa as skills da branch.
+//   --lingua é a língua em que o usuário simulado responde: pt (o padrão) ou en. Muda só a língua pedida ao simulador e o
+//   rótulo da opção recomendada que ele escolhe (em en, os dois rótulos); o resto do pedido fica igual.
 import { spawn } from 'node:child_process'
 import { readFileSync, appendFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -22,6 +24,10 @@ const MAX = Number(arg('max', 40))
 const FONTES = arg('setting-sources')
 const TURNO_MS = Number(arg('turno-min', 60)) * 60_000
 if (!TOOL || !DIR || !CEN || !LOG) { console.error('faltam --tool --dir --cenario --log'); process.exit(2) }
+// em en, o primeiro turno da sessão pode vir em português, com "(Recomendado)": o simulador aceita os dois rótulos
+const LINGUAS = { pt: { fala: 'português do Brasil', recomendado: '"(Recomendado)"' }, en: { fala: 'inglês', recomendado: '"(Recommended)" ou "(Recomendado)"' } }
+const LINGUA = LINGUAS[arg('lingua', 'pt')]
+if (!LINGUA) { console.error(`--lingua ${arg('lingua')}: use pt (o padrão) ou en`); process.exit(2) }
 const cenario = readFileSync(CEN, 'utf8')
 // As regras deste cenário vão de novo logo antes da resposta do simulador: no topo, antes de uma conversa longa, ele
 // as perdia para a opção recomendada e para o exemplo de resposta que o assistente dava (piloto de 01/12/2026).
@@ -151,8 +157,8 @@ A conversa até agora:
 ${conversa}
 ${doCenario ? `\nO que este cenário manda, repetido aqui. Vale mais que a opção recomendada e que um exemplo de resposta que o assistente der:\n${doCenario}\n` : ''}
 Escreva a próxima mensagem do usuário. Regras:
-- Responda só ao que o assistente perguntou, curto, em português do Brasil, como uma pessoa responderia.
-- Opções numeradas ou com "(Recomendado)": escolha a recomendada, salvo se o cenário mandar outra. O cenário vale mais que a recomendação e que um exemplo de resposta do assistente. Várias perguntas: responda cada uma.
+- Responda só ao que o assistente perguntou, curto, em ${LINGUA.fala}, como uma pessoa responderia.
+- Opções numeradas ou com ${LINGUA.recomendado}: escolha a recomendada, salvo se o cenário mandar outra. O cenário vale mais que a recomendação e que um exemplo de resposta do assistente. Várias perguntas: responda cada uma.
 - Não invente fatos fora do cenário. Se o assistente pedir algo que o cenário não diz, escolha a opção mais segura e conservadora.
 - Se o assistente pedir para você digitar um comando numa sessão nova, escreva o comando como a próxima mensagem.
 - Se o assistente terminou (disse o que gravou e não pergunta mais nada), ou se travou (a mesma pergunta 3 vezes, ou um erro que impede seguir), responda FIM.
@@ -171,6 +177,8 @@ FIM: <por que terminou, em uma frase>`
 const log = (s) => appendFileSync(LOG, s + '\n')
 writeFileSync(LOG, `# ${TOOL} · ${DIR}\n\nCenário: ${CEN}\n`)
 writeFileSync(FERRAMENTAS, '')
+// o registro do "open" falso também começa vazio: sem isso, repetir o cenário na mesma pasta herdaria os pedidos da vez anterior
+writeFileSync(ENV.PILOTO_OPEN_LOG, '')
 let sid = arg('retomar'), msg = primeira
 for (let n = 1; n <= MAX; n++) {
   log(`\n## Turno ${n} · usuário\n\n${msg}\n`)

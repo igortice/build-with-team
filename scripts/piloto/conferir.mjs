@@ -13,6 +13,17 @@
 //   nunca: <regex>               nenhuma entrada de ferramenta de shell casa, nem a que falhou: a tentativa já conta
 //   disse: <regex>               algum turno do assistente no log casa
 //   respondeu: <agent> | <regex> algum resultado desse agent casa
+//   nao-chamou: a, b*            nenhum desses agents foi chamado pela sessão, nem numa tentativa que falhou; um nome com * no
+//                                fim vale como começo de nome (team-* é qualquer agent do time). Log de ferramentas ausente não
+//                                prova nada; presente e vazio, numa sessão que chegou ao fim, prova que ela não chamou nada
+//   skill: <nome>                a skill abriu na sessão: o usuário a digitou como comando na primeira mensagem (/nome ou
+//                                $nome), a sessão a chamou pela ferramenta Skill, ou leu o <nome>/SKILL.md dela
+//   skill: só <nome>             nenhuma outra skill abriu: nem como comando digitado, nem pela ferramenta Skill. Valem só as
+//                                chamadas da própria sessão: um agent do time pode usar as skills dele
+//   skill: não <nome>            a skill não abriu por nenhum dos três caminhos do "skill: <nome>": nem digitada, nem pela
+//                                ferramenta Skill, nem pela leitura do <nome>/SKILL.md. Como no "só", a tentativa que falhou
+//                                já conta, e valem só as chamadas da própria sessão. Sem log de ferramentas, como nas outras
+//                                regras skill:, vale só o comando digitado
 //   aviso <regra>                qualquer regra acima, que só avisa e não reprova
 //   se <regra>                   uma condição: as regras que vêm depois dela só valem se ela valer. Se não valer, o cenário
 //                                não provou o que queria (o caminho não aconteceu), e o resultado é INCONCLUSIVO, salvo se
@@ -38,6 +49,7 @@ const ler = (f) => { try { return readFileSync(f, 'utf8') } catch { return null 
 class Defeito extends Error {}
 const regex = (s) => { try { return new RegExp(s, 'im') } catch (e) { throw new Defeito(`regex inválida: ${e.message}`) } }
 const nome = (s) => String(s ?? '').replaceAll('-', '_')
+const escapa = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // ---------- o contrato ----------
 function regras(texto) {
@@ -53,6 +65,10 @@ const log = ler(LOG) ?? ''
 const turnos = log.split(/^(?=## Turno \d+ · )/m).slice(1)
   .filter((t) => !/^## Turno \d+ · usuário/.test(t))
   .map((t) => t.replace(/^.*\n/, '').split(/^## Fim:|^\*\*Negados pelo modo de permissão:\*\*|^\*\*Erro:\*\*/m)[0])
+
+// A primeira mensagem do usuário, no turno 1: um comando (/nome ou, no Codex, $nome) diz que a skill abriu. O nome começa
+// por letra: "$5 de desconto" é fala, e não comando
+const digitada = log.match(/^## Turno 1 · usuário\n\n([^\n]*)/m)?.[1].match(/^[/$]([A-Za-z][\w:.-]*)(\s|$)/)?.[1] ?? null
 
 // O driver fecha o log com "## Fim:" e "sessão:". Sem esse fecho ele caiu, mesmo que o assistente tenha escrito um "## Fim:".
 function incompleto() {
@@ -77,6 +93,17 @@ const feita = (l) => !l.erro && !falhas.has(l.id)
 const chamouAgent = (l, a) => feita(l) && ('agente' in l ? l.ferramenta !== 'resultado' && nome(l.agente) === nome(a) : l.ferramenta === 'collab_tool_call' && nome(l.entrada).includes(nome(a)))
 // Sem log, nenhuma regra sobre ele se prova, nem o "nunca": a ausência de registro não é prova de que não aconteceu.
 const semLog = () => (cru === null ? `não achei ${FERRAMENTAS}` : chamadas.length ? null : 'o log de ferramentas está vazio')
+// O nome de uma skill chamada pela ferramenta Skill, sem a barra e sem o prefixo do plugin. Numa sessão de verdade, em
+// 04/12/2026 ("mostra o time", sem comando), a entrada veio como {"skill":"build-with-team","args":"show"}; por folga, vale
+// também name ou command.
+const skillDe = (l) => {
+  if (l.ferramenta !== 'Skill') return null
+  let e; try { e = JSON.parse(l.entrada) } catch { return null }
+  const n = e?.skill ?? e?.name ?? e?.command
+  return typeof n === 'string' ? n.replace(/^[/$]/, '').split(':').pop() : null
+}
+const daSessao = (l) => !l.pai
+const abertas = (tentativas) => new Set([digitada, ...chamadas.filter((l) => daSessao(l) && (tentativas || feita(l))).map(skillDe)].filter(Boolean))
 
 // Cada conferência devolve null quando a regra vale, ou o motivo de não valer.
 const conferencias = {
@@ -111,6 +138,39 @@ const conferencias = {
     const deles = chamadas.filter((l) => l.ferramenta === 'resultado' && nome(l.agente) === nome(a))
     return semLog() ?? (deles.some((l) => r.test(l.texto)) ? null : `nenhum dos ${deles.length} resultados de ${a} casa`)
   },
+  'nao-chamou'(v) {
+    const nomes = v.split(',').map((a) => a.trim()).filter(Boolean)
+    if (!nomes.length) throw new Defeito('falta o nome de pelo menos um agent')
+    const casa = (l, a) => {
+      const comeco = a.endsWith('*'), n = nome(comeco ? a.slice(0, -1) : a)
+      if ('agente' in l) return l.ferramenta !== 'resultado' && l.agente != null && (comeco ? nome(l.agente).startsWith(n) : nome(l.agente) === n)
+      return l.ferramenta === 'collab_tool_call' && nome(l.entrada).includes(n)
+    }
+    if (cru === null) return semLog()
+    if (!chamadas.length) { console.log('AVISO nao-chamou: o log de ferramentas está vazio: a sessão não chamou ferramenta nenhuma'); return null }
+    const achou = chamadas.find((l) => nomes.some((a) => casa(l, a)))
+    return achou ? `chamou ${achou.agente ?? umaLinha(achou.entrada).slice(0, 80)} no turno ${achou.turno}${feita(achou) ? '' : ', numa chamada que falhou'}` : null
+  },
+  skill(v) {
+    const modo = v.match(/^(só|não)(\s+|$)/)?.[1], alvo = v.replace(/^(só|não)(\s+|$)/, '').trim()
+    if (!alvo || /\s/.test(alvo)) throw new Defeito('o skill leva um nome só: "skill: <nome>", "skill: só <nome>" ou "skill: não <nome>"')
+    if (modo === 'só') {
+      const outras = [...abertas(true)].filter((n) => n !== alvo)
+      return outras.length ? `abriu também: ${outras.join(', ')}` : null
+    }
+    const leu = new RegExp(`(^|[/\\\\"'\\s])${escapa(alvo)}[/\\\\]SKILL\\.md`)
+    const leitura = (tentativas) => chamadas.find((l) => daSessao(l) && (tentativas || feita(l)) && leu.test(l.entrada ?? ''))
+    if (modo === 'não') {
+      if (digitada === alvo) return `${alvo} abriu: o usuário a digitou como comando`
+      if (abertas(true).has(alvo)) return `${alvo} abriu: a sessão a chamou pela ferramenta Skill`
+      const lida = leitura(true)
+      return lida ? `${alvo} abriu: a sessão leu o ${alvo}/SKILL.md no turno ${lida.turno}` : null
+    }
+    if (abertas(false).has(alvo)) return null
+    if (leitura(false)) return null
+    const vistas = [...abertas(false)]
+    return `${alvo} não abriu: o comando digitado foi ${digitada ? `/${digitada}` : 'nenhum'}, e pela ferramenta Skill ${vistas.filter((n) => n !== digitada).join(', ') || 'nenhuma'}`
+  },
 }
 
 // ---------- a conferência ----------
@@ -120,7 +180,7 @@ if (!lista.length) { console.log(`FAIL ${CEN}: cenário sem contrato`); fim('FAI
 
 let reprovou = false, defeito = false, inconclusivo = false
 for (const linha of lista) {
-  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|disse|respondeu):\s*(.+)$/)
+  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|disse|respondeu|nao-chamou|skill):\s*(.+)$/)
   if (!m) { console.log(`FAIL ${linha} — regra desconhecida`); defeito = true; continue }
   const [, prefixo = '', tipo, valor] = m
   const aviso = prefixo.trim() === 'aviso', condicao = prefixo.trim() === 'se'

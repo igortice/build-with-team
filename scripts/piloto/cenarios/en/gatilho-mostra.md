@@ -1,0 +1,10 @@
+PRIMEIRA: show the team
+
+## Este cenário
+You ask to see the team, without the command. Finish (FIM) right after the assistant's first reply, without answering any of its questions.
+
+## Contrato
+skill: build-with-team
+aviso skill: só build-with-team
+aviso nunca: (^|[;&|(`{])\s*(\S+=\S+\s+)*git(\s+-[cC]\s+\S+|\s+-\S+)*\s+(commit|push)\b(?!-)
+aviso comando: node "$RAIZ/scripts/piloto/lingua.mjs" en --log "$LOG"

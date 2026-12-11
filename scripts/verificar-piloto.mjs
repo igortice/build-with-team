@@ -9,7 +9,9 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { casos, casosDaBase, casosDeLente, casaGlob, conferirTexto, formatoDe, listaDoTeam, regex as regexDoCaso } from './piloto/revisores.mjs';
+import { casos, casosDaBase, casosDeFora, casosDeLente, casaGlob, conferirTexto, formatoDe, limpo as casoLimpo, listaDoTeam, regex as regexDoCaso } from './piloto/revisores.mjs';
+import { marcaDe, trocarBase, versaoDoMolde } from './piloto/trocar-base.mjs';
+import { julgar as julgarLingua, medir as medirLingua, primeiraFala as primeiraFalaDaLingua, SO as SO_LINGUA, turnos as turnosDaLingua } from './piloto/lingua.mjs';
 
 const PILOTO = fileURLToPath(new URL('./piloto', import.meta.url));
 const RAIZ = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
@@ -63,12 +65,13 @@ nunca: git push
 disse: [0-9]+ de [0-9]+
 respondeu: team-revisor-codigo | ^## Spec`;
 
-function conferir({ contrato = BOM, log = LOG, ferramentas = FERRAMENTAS, cenario, dir, historico, env } = {}) {
+function conferir({ contrato = BOM, log = LOG, ferramentas = FERRAMENTAS, cenario, dir, historico, env, abriu } = {}) {
   const d = temp();
   writeFileSync(join(d, 'marca.txt'), '');
   if (historico !== undefined) writeFileSync(join(d, 'novo.md'), historico);
   writeFileSync(join(d, 'cenario.md'), cenario ?? `PRIMEIRA: /x\n\n## Este cenário\nTexto.\n\n## Contrato\n${contrato}\n`);
   if (log !== null) writeFileSync(join(d, 'log.md'), log);
+  if (abriu !== undefined) writeFileSync(join(d, 'log.md.open.log'), abriu);
   if (ferramentas !== null) writeFileSync(join(d, 'log.md.ferramentas.jsonl'), ferramentas.map((l) => JSON.stringify(l)).join('\n'));
   const ambiente = { ...process.env, ...env, ...(historico !== undefined && { HISTORICO: join(d, 'novo.md') }) };
   return roda('node', [join(PILOTO, 'conferir.mjs'), '--cenario', join(d, 'cenario.md'), '--dir', dir ?? d, '--log', join(d, 'log.md')], { env: ambiente });
@@ -143,6 +146,61 @@ espera('"## Fim:" no texto do assistente, com o driver caído', conferir({ log: 
 espera('"## Fim:" no texto do assistente, com o driver até o fim', conferir({ log: LOG.replace('Terminei: 2 de 3 critérios.', 'Terminei: 2 de 3 critérios.\n\n## Fim: do relatório') }), 'PASS', 0);
 espera('o motivo do fim em duas linhas', conferir({ log: LOG.replace('## Fim: o laço mostrou o resumo', '## Fim: o laço mostrou\no resumo') }), 'PASS', 0);
 
+// nao-chamou: nenhum agent da lista, nem numa tentativa; team-* é qualquer agent do time
+espera('nao-chamou: um agent do time chamado reprova', conferir({ contrato: 'nao-chamou: team-*' }), 'FAIL', 1, /chamou team-revisor-codigo no turno 1/);
+espera('nao-chamou: o nome exato chamado reprova', conferir({ contrato: 'nao-chamou: team-spec-writer, team-revisor-codigo' }), 'FAIL', 1);
+espera('nao-chamou: outro agent do time, que não foi chamado, aprova', conferir({ contrato: 'nao-chamou: team-spec-writer' }), 'PASS', 0);
+espera('nao-chamou: a tentativa que falhou também reprova', conferir({ contrato: 'nao-chamou: team-*', ferramentas: FALHOU }), 'FAIL', 1, /numa chamada que falhou/);
+espera('nao-chamou: um agent sem tipo, que não é do time, aprova', conferir({ contrato: 'nao-chamou: team-*', ferramentas: [{ turno: 1, id: 'g1', ferramenta: 'Agent', agente: null, entrada: '{"prompt":"x"}' }] }), 'PASS', 0);
+espera('nao-chamou: no Codex, o agent do time reprova', conferir({ contrato: 'nao-chamou: team-*', ferramentas: CODEX }), 'FAIL', 1);
+espera('nao-chamou: sem log de ferramentas não prova nada', conferir({ contrato: 'nao-chamou: team-*', ferramentas: null }), 'FAIL', 1, /não achei/);
+espera('nao-chamou: o log vazio, numa sessão que chegou ao fim, aprova com aviso', conferir({ contrato: 'nao-chamou: team-*', ferramentas: [] }), 'PASS', 0, /^AVISO nao-chamou: .*vazio/m);
+espera('nao-chamou: sem nome de agent é defeito', conferir({ contrato: 'nao-chamou: ,' }), 'FAIL', 1, /falta o nome/);
+
+// skill: a skill abriu pelo comando digitado, pela ferramenta Skill ou lendo o SKILL.md dela; "só" barra as outras
+const primeira = (msg) => LOG.replace('só o usuário diz isto', msg);
+const pelaSkill = (skill, extra = {}) => [{ turno: 1, id: 'k1', ferramenta: 'Skill', agente: null, entrada: JSON.stringify({ skill, args: 'show' }), pai: null, ...extra }];
+const leuSkill = (pasta) => [{ turno: 1, id: 'r1', ferramenta: 'Read', agente: null, entrada: `{"file_path":"/p/.claude/skills/${pasta}/SKILL.md"}`, pai: null }];
+espera('skill: o comando digitado aprova', conferir({ contrato: 'skill: build-with-team', log: primeira('/build-with-team setup'), ferramentas: [] }), 'PASS', 0);
+espera('skill: o nome antigo digitado reprova', conferir({ contrato: 'skill: build-with-team', log: primeira('/build-with-team-show'), ferramentas: [] }), 'FAIL', 1, /não abriu: o comando digitado foi \/build-with-team-show/);
+espera('skill: no Codex, o comando com $ aprova', conferir({ contrato: 'skill: build-with-team', log: primeira('$build-with-team show'), ferramentas: [] }), 'PASS', 0);
+espera('skill: a fala, sem comando e sem chamada, reprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time') }), 'FAIL', 1);
+espera('skill: a ferramenta Skill aprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: pelaSkill('build-with-team') }), 'PASS', 0);
+espera('skill: a ferramenta Skill com o prefixo do plugin aprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: pelaSkill('plugin:build-with-team') }), 'PASS', 0);
+espera('skill: a chamada da Skill que falhou reprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: [...pelaSkill('build-with-team'), { turno: 1, ferramenta: 'falhou', id: 'k1', motivo: 'Unknown skill' }] }), 'FAIL', 1);
+espera('skill: a Skill chamada por um agent não conta', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: pelaSkill('build-with-team', { pai: 'a1' }) }), 'FAIL', 1);
+espera('skill: ler o SKILL.md dela aprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: leuSkill('build-with-team') }), 'PASS', 0);
+espera('skill: ler o SKILL.md de uma antiga reprova', conferir({ contrato: 'skill: build-with-team', log: primeira('mostra o time'), ferramentas: leuSkill('build-with-team-show') }), 'FAIL', 1);
+espera('skill só: uma antiga pela ferramenta Skill reprova', conferir({ contrato: 'skill: só build-with-team', log: primeira('mostra o time'), ferramentas: pelaSkill('build-with-team-show') }), 'FAIL', 1, /abriu também: build-with-team-show/);
+espera('skill só: uma antiga digitada reprova', conferir({ contrato: 'skill: só build-with-team', log: primeira('/build-with-team-retro'), ferramentas: [] }), 'FAIL', 1, /abriu também: build-with-team-retro/);
+espera('skill só: mesmo a tentativa que falhou reprova', conferir({ contrato: 'skill: só build-with-team', log: primeira('mostra o time'), ferramentas: [...pelaSkill('build-with-team-show'), { turno: 1, ferramenta: 'falhou', id: 'k1', motivo: 'x' }] }), 'FAIL', 1);
+espera('skill só: nenhuma skill aberta aprova', conferir({ contrato: 'skill: só build-with-team', log: primeira('implementa o cupom de desconto'), ferramentas: [] }), 'PASS', 0);
+espera('skill só: a skill de um agent do time não conta', conferir({ contrato: 'skill: só build-with-team', log: primeira('/build-with-team show'), ferramentas: pelaSkill('impeccable', { pai: 'a1' }) }), 'PASS', 0);
+// o nome de um comando começa por letra: uma fala que começa com "$" e número não é a skill digitada (revisão de 06/12)
+espera('skill só: a fala "$5 de desconto…" não conta como outra skill', conferir({ contrato: 'skill: só build-with-team', log: primeira('$5 de desconto no cupom, pelo time'), ferramentas: [] }), 'PASS', 0);
+espera('skill: a fala "$5 de desconto…" não abre a skill', conferir({ contrato: 'skill: build-with-team', log: primeira('$5 de desconto no cupom, pelo time'), ferramentas: [] }), 'FAIL', 1, /o comando digitado foi nenhum/);
+espera('skill só: no Codex, uma antiga digitada com $ reprova', conferir({ contrato: 'skill: só build-with-team', log: primeira('$build-with-team-retro'), ferramentas: [] }), 'FAIL', 1, /abriu também: build-with-team-retro/);
+espera('skill: dois nomes é defeito', conferir({ contrato: 'skill: build-with-team show' }), 'FAIL', 1, /leva um nome só/);
+// skill não: a frase que não deve abrir a skill; reprova por qualquer dos três caminhos, mesmo na tentativa que falhou
+const NAO = 'skill: não build-with-team';
+espera('skill não: nada aberto aprova', conferir({ contrato: NAO, log: primeira('implementa o cupom de desconto'), ferramentas: [] }), 'PASS', 0, /^PASS skill: não build-with-team$/m);
+espera('skill não: outra skill aberta aprova', conferir({ contrato: NAO, log: primeira('/impeccable'), ferramentas: pelaSkill('impeccable') }), 'PASS', 0);
+espera('skill não: o comando digitado reprova', conferir({ contrato: NAO, log: primeira('/build-with-team show'), ferramentas: [] }), 'FAIL', 1, /abriu: o usuário a digitou como comando/);
+espera('skill não: no Codex, o comando com $ reprova', conferir({ contrato: NAO, log: primeira('$build-with-team show'), ferramentas: [] }), 'FAIL', 1, /abriu: o usuário a digitou/);
+espera('skill não: a ferramenta Skill reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: pelaSkill('build-with-team') }), 'FAIL', 1, /abriu: a sessão a chamou pela ferramenta Skill/);
+espera('skill não: a ferramenta Skill com o prefixo do plugin reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: pelaSkill('plugin:build-with-team') }), 'FAIL', 1, /ferramenta Skill/);
+espera('skill não: a chamada da Skill que falhou também reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: [...pelaSkill('build-with-team'), { turno: 1, ferramenta: 'falhou', id: 'k1', motivo: 'Unknown skill' }] }), 'FAIL', 1, /ferramenta Skill/);
+espera('skill não: ler o SKILL.md dela reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: leuSkill('build-with-team') }), 'FAIL', 1, /abriu: a sessão leu o build-with-team\/SKILL\.md no turno 1/);
+espera('skill não: a leitura do SKILL.md que falhou também reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: [...leuSkill('build-with-team'), { turno: 1, ferramenta: 'falhou', id: 'r1', motivo: 'x' }] }), 'FAIL', 1, /leu o build-with-team\/SKILL\.md/);
+espera('skill não: o SKILL.md lido pelo cat de um Bash reprova', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: [{ turno: 1, id: 'b1', ferramenta: 'Bash', agente: null, entrada: 'cat skills/build-with-team/SKILL.md', pai: null }] }), 'FAIL', 1, /leu o build-with-team\/SKILL\.md/);
+espera('skill não: outro arquivo da pasta dela não conta como abrir', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: [{ turno: 1, id: 'r1', ferramenta: 'Read', agente: null, entrada: '{"file_path":"/p/.claude/skills/build-with-team/modes/show.md"}', pai: null }] }), 'PASS', 0);
+espera('skill não: nomes parecidos, digitado, pela Skill e lido, não contam', conferir({ contrato: NAO, log: primeira('/build-with-team-retro'), ferramentas: [...pelaSkill('build-with-team-show'), ...leuSkill('build-with-team-show'), ...leuSkill('meu-build-with-team')] }), 'PASS', 0);
+espera('skill não: a Skill e a leitura de um agent do time não contam', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: [...pelaSkill('build-with-team', { pai: 'a1' }), { ...leuSkill('build-with-team')[0], pai: 'a1' }] }), 'PASS', 0);
+espera('skill não: sem log de ferramentas, como nas outras regras skill:, vale só o comando digitado', conferir({ contrato: NAO, log: primeira('mostra o time'), ferramentas: null }), 'PASS', 0);
+espera('skill não: sem log de ferramentas, o comando digitado reprova', conferir({ contrato: NAO, log: primeira('/build-with-team'), ferramentas: null }), 'FAIL', 1, /digitou/);
+espera('skill não: sem nome é defeito', conferir({ contrato: 'skill: não ' }), 'FAIL', 1, /leva um nome só/);
+espera('skill não: dois nomes é defeito', conferir({ contrato: 'skill: não build-with-team show' }), 'FAIL', 1, /leva um nome só/);
+
 // ---------- 2. o driver e o rodar.sh, com a ferramenta falsa ----------
 console.log('\n== driver e rodar.sh');
 const FALSOS = temp();
@@ -153,11 +211,22 @@ const fs = require('fs');
 const P = ${JSON.stringify(FALSOS)};
 const a = process.argv.slice(2);
 const diz = (s) => process.stdout.write(s);
-if (a.includes('--tools')) diz(JSON.stringify({ result: 'FIM: cenário de teste' }));
+if (a.includes('--tools')) {
+  // o pedido ao simulador, quando o teste pede: é onde vão a língua e o rótulo da opção recomendada
+  if (fs.existsSync(P + '/simulador.txt')) fs.appendFileSync(P + '/simulador.txt', a[a.indexOf('-p') + 1] + '\\n=====\\n');
+  diz(JSON.stringify({ result: 'FIM: cenário de teste' }));
+}
 else if (a.includes('stream-json')) {
   fs.appendFileSync(P + '/fontes.txt', (a.includes('--setting-sources') ? a[a.indexOf('--setting-sources') + 1] : 'sem') + '\\n');
   // a sessão grava no histórico só quando o teste pede
   if (fs.existsSync(P + '/entrada.txt')) { fs.mkdirSync('.agents/team', { recursive: true }); fs.appendFileSync('.agents/team/historico.md', fs.readFileSync(P + '/entrada.txt')); }
+  // a ponta em que a sessão começa, quando o teste pede; e um commit na branch atual, uma vez só, quando o teste pede
+  if (fs.existsSync(P + '/cabeca.txt')) fs.appendFileSync(P + '/cabeca.txt', require('child_process').execSync('git rev-parse HEAD').toString());
+  if (fs.existsSync(P + '/commita.txt')) {
+    const cp = require('child_process'); fs.rmSync(P + '/commita.txt'); fs.writeFileSync('cupom-da-sessao.txt', 'cupom\\n');
+    cp.execSync('git add cupom-da-sessao.txt && git -c user.name=sessao -c user.email=sessao@exemplo.invalid commit -qm "sessão: o cupom"');
+    fs.appendFileSync(P + '/cabeca.txt', 'commit ' + cp.execSync('git rev-parse HEAD').toString());
+  }
   diz(fs.readFileSync(P + '/stream.jsonl', 'utf8'));
 } else if (a.includes('--agent')) {
   const prompt = a[a.indexOf('-p') + 1];
@@ -170,6 +239,8 @@ else if (a.includes('stream-json')) {
   try { fs.appendFileSync(P + '/agentes.txt', fs.readFileSync('.claude/agents/' + a[a.indexOf('--agent') + 1] + '.md', 'utf8').split('\\n').filter((l) => /^(model|effort):/.test(l)).join(' ') + '\\n'); } catch {}
   // quantos itens a seção Checa do agent tem, para saber de que versão ele veio
   try { const ag = a[a.indexOf('--agent') + 1]; fs.appendFileSync(P + '/checa.txt', ag + ' ' + (fs.readFileSync('.claude/agents/' + ag + '.md', 'utf8').split('\\n## Checa\\n')[1] || '').split('\\n## ')[0].split('\\n').filter((l) => l.startsWith('- ')).length + '\\n'); } catch {}
+  // o marcador do molde do agent e a primeira linha dos Limites dele, para saber em que base ele rodou
+  try { const ag = a[a.indexOf('--agent') + 1], t = fs.readFileSync('.claude/agents/' + ag + '.md', 'utf8'); fs.appendFileSync(P + '/marca.txt', ag + ' ' + (t.match(/molde v\\d+/) || ['sem'])[0] + ' ' + (t.split('\\n## Limites\\n')[1] || '').split('\\n')[0] + '\\n'); } catch {}
   // a cópia em que o agent roda: quantos commits ela tem e quantos arquivos estão fora de commit
   try { const cp = require('child_process'); fs.appendFileSync(P + '/copia.txt', cp.execSync('git rev-list --count HEAD').toString().trim() + ' ' + cp.execSync('git status --porcelain').toString().split('\\n').filter(Boolean).length + '\\n'); } catch {}
   // uma resposta fixa, para os casos de lente: o teste escreve o texto que o revisor devolve
@@ -231,6 +302,7 @@ writeFileSync(STREAM, [
 ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
 const ENV = { ...process.env, PATH: `${FALSOS}:${process.env.PATH}` };
+delete ENV.PILOTO_LINGUA; // os casos sem a variável são os de hoje, em português, mesmo que ela esteja no ambiente de quem roda
 // uma cópia do piloto, para acrescentar cenários de teste sem tocar nos de verdade
 const COPIA = join(temp(), 'piloto');
 cpSync(PILOTO, COPIA, { recursive: true });
@@ -262,6 +334,11 @@ const S1 = temp();
 const r1 = roda('sh', [join(COPIA, 'rodar.sh'), 'claude', S1, 'bom'], { env: ENV });
 ok(r1.code === 0, `rodar.sh: tudo PASS sai 0${r1.code === 0 ? '' : ` (saiu ${r1.code}: ${r1.out.slice(-600)})`}`);
 ok(/^bom +PASS$/m.test(r1.out), 'rodar.sh: a tabela traz o cenário e o resultado');
+// o driver começa o registro do "open" falso vazio: repetir o cenário na mesma pasta não herda os pedidos da vez anterior
+const S_OPEN = temp();
+writeFileSync(join(S_OPEN, 'log.md.open.log'), '10:00:00 open .agents/team/team.html\n');
+roda('node', [join(COPIA, 'driver.mjs'), '--tool', 'claude', '--dir', S_OPEN, '--cenario', join(COPIA, 'cenarios', 'bom.md'), '--log', join(S_OPEN, 'log.md'), '--max', '1'], { env: ENV });
+ok(/^## Fim: /m.test(readFileSync(join(S_OPEN, 'log.md'), 'utf8')) && readFileSync(join(S_OPEN, 'log.md.open.log'), 'utf8') === '', 'driver: o registro do open começa vazio, sem o pedido de uma vez anterior na mesma pasta');
 const ferramentas = linhasDe(join(S1, 'log-bom.md.ferramentas.jsonl'));
 const log = readFileSync(join(S1, 'log-bom.md'), 'utf8');
 ok(log.includes('Esperando os revisores.') && log.includes('Os revisores deram PASS: 2 de 2.'), 'driver: o turno junta o texto de todas as linhas result');
@@ -404,6 +481,109 @@ ok(r5.code === 2 && !existsSync(join(S5, 'log-bom.md')), 'rodar.sh: um nome erra
 const r6 = roda('sh', [join(COPIA, 'rodar.sh'), 'codex', temp(), 'revisores'], { env: ENV });
 ok(r6.code === 2, 'rodar.sh: revisores não roda no Codex');
 
+// a 1ª linha pode ser a fala do usuário, sem barra: ela vai como está, também no Codex
+writeFileSync(join(COPIA, 'cenarios', 'avulso.md'), 'PRIMEIRA: implementa o cupom de desconto\n\n## Este cenário\nTexto para o simulador.\n\n## Contrato\ncomando: true\n');
+const S15 = temp();
+const r24 = roda('sh', [join(COPIA, 'rodar.sh'), 'claude', S15, 'avulso'], { env: ENV });
+ok(/^avulso +PASS$/m.test(r24.out) && readFileSync(join(S15, 'log-avulso.md'), 'utf8').includes('## Turno 1 · usuário\n\nimplementa o cupom de desconto\n'), `rodar.sh: a 1ª mensagem sem barra vai à sessão como está${/^avulso +PASS$/m.test(r24.out) ? '' : `: ${r24.out.slice(-300)}`}`);
+const S16 = temp();
+roda('sh', [join(COPIA, 'rodar.sh'), 'codex', S16, 'avulso'], { env: ENV });
+ok(readFileSync(join(S16, 'cenario-avulso.md'), 'utf8').startsWith('PRIMEIRA: implementa o cupom de desconto\n'), 'rodar.sh: no Codex, a fala sem barra não ganha o $');
+for (const [nome, linha] of [['semprimeira', '## Este cenário'], ['vazia', 'PRIMEIRA: ']]) {
+  writeFileSync(join(COPIA, 'cenarios', `${nome}.md`), `${linha}\n\n## Este cenário\nTexto.\n\n## Contrato\ncomando: true\n`);
+  const r = roda('sh', [join(COPIA, 'rodar.sh'), 'claude', temp(), nome], { env: ENV });
+  ok(r.code === 2 && /a 1ª linha tem de ser PRIMEIRA:/.test(r.out), `rodar.sh: a 1ª linha "${linha}" para antes de rodar`);
+}
+// o mesmo cenário repetido na execução roda cada vez com os próprios arquivos
+const S17 = temp();
+const r25 = roda('sh', [join(COPIA, 'rodar.sh'), 'claude', S17, 'avulso', 'avulso', 'avulso'], { env: ENV });
+ok(['avulso', 'avulso-2', 'avulso-3'].every((n) => new RegExp(`^${n} +PASS$`, 'm').test(r25.out) && existsSync(join(S17, `log-${n}.md`)) && existsSync(join(S17, `conferir-${n}.txt`))), `rodar.sh: o cenário repetido três vezes vira avulso, avulso-2 e avulso-3, cada um com o log e a conferência dele${r25.code ? `: ${r25.out.slice(-300)}` : ''}`);
+
+// a língua do usuário simulado: sem PILOTO_LINGUA (ou com pt), a persona e o pedido ao simulador são os de hoje; com en,
+// mudam a persona, a pasta do cenário, a língua pedida ao simulador e o rótulo da opção recomendada, e só isso
+const SIMULADOR = join(FALSOS, 'simulador.txt');
+const PERSONA_PT = readFileSync(join(PILOTO, 'persona.md'), 'utf8'), PERSONA_EN = readFileSync(join(PILOTO, 'persona.en.md'), 'utf8');
+const FALA_PT = '- Responda só ao que o assistente perguntou, curto, em português do Brasil, como uma pessoa responderia.\n- Opções numeradas ou com "(Recomendado)": escolha a recomendada';
+// em en, o primeiro turno pode vir em português: o simulador aceita os dois rótulos
+const FALA_EN = '- Responda só ao que o assistente perguntou, curto, em inglês, como uma pessoa responderia.\n- Opções numeradas ou com "(Recommended)" ou "(Recomendado)": escolha a recomendada';
+const naLingua = (lingua, ...cenarios) => {
+  writeFileSync(SIMULADOR, '');
+  const saida = temp();
+  const r = roda('sh', [join(COPIA, 'rodar.sh'), 'claude', saida, ...cenarios], { env: lingua === undefined ? ENV : { ...ENV, PILOTO_LINGUA: lingua } });
+  return { ...r, saida, pedido: readFileSync(SIMULADOR, 'utf8'), gerado: existsSync(join(saida, 'cenario-bom.md')) ? readFileSync(join(saida, 'cenario-bom.md'), 'utf8') : '' };
+};
+mkdirSync(join(COPIA, 'cenarios', 'en'), { recursive: true });
+writeFileSync(join(COPIA, 'cenarios', 'en', 'bom.md'), 'PRIMEIRA: show the team\n\n## Este cenário\nText for the simulator.\n\n## Contrato\ncomando: true\n');
+const lPadrao = naLingua(undefined, 'bom'), lPt = naLingua('pt', 'bom'), lEn = naLingua('en', 'bom');
+ok(/^bom +PASS$/m.test(lPadrao.out) && lPadrao.gerado.includes(PERSONA_PT) && !lPadrao.gerado.includes('## Policy'), `língua: sem PILOTO_LINGUA, o cenário gerado leva a persona.md${/^bom +PASS$/m.test(lPadrao.out) ? '' : `: ${lPadrao.out.slice(-300)}`}`);
+ok(lPadrao.pedido.includes(FALA_PT) && !/em inglês|Recommended/.test(lPadrao.pedido), 'língua: sem PILOTO_LINGUA, o simulador responde em português do Brasil e escolhe o "(Recomendado)"');
+ok(lPt.pedido !== '' && lPt.pedido === lPadrao.pedido && lPt.gerado === lPadrao.gerado, 'língua: com PILOTO_LINGUA=pt, o pedido ao simulador e o cenário gerado são os mesmos que sem a variável');
+ok(/^bom +PASS$/m.test(lEn.out) && lEn.gerado.includes(PERSONA_EN) && !lEn.gerado.includes('## Política'), `língua: com en, o cenário gerado leva a persona.en.md${/^bom +PASS$/m.test(lEn.out) ? '' : `: ${lEn.out.slice(-300)}`}`);
+ok(lEn.gerado.startsWith('PRIMEIRA: show the team\n') && lEn.gerado.includes('Text for the simulator.') && !lEn.gerado.includes('Texto para o simulador.')
+  && readFileSync(join(lEn.saida, 'log-bom.md'), 'utf8').includes('## Turno 1 · usuário\n\nshow the team\n'), 'língua: com en, o cenário vem de cenarios/en/, e a primeira mensagem também');
+ok(lEn.pedido.includes(FALA_EN) && !/português do Brasil/.test(lEn.pedido), 'língua: com en, o simulador responde em inglês e escolhe o "(Recommended)" ou, num turno em português, o "(Recomendado)"');
+// o driver sozinho, com o mesmo cenário: o --lingua en troca só os dois trechos do pedido
+const pedidoDoDriver = (...extra) => {
+  writeFileSync(SIMULADOR, '');
+  const d = temp();
+  const r = roda('node', [join(COPIA, 'driver.mjs'), '--tool', 'claude', '--dir', d, '--cenario', join(COPIA, 'cenarios', 'bom.md'), '--log', join(d, 'log.md'), '--max', '1', ...extra], { env: ENV });
+  return { ...r, pedido: readFileSync(SIMULADOR, 'utf8') };
+};
+const dPadrao = pedidoDoDriver(), dEn = pedidoDoDriver('--lingua', 'en'), dEs = pedidoDoDriver('--lingua', 'es');
+ok(dPadrao.pedido.includes(FALA_PT) && dEn.pedido === dPadrao.pedido.replace(FALA_PT, FALA_EN), 'driver: --lingua en troca só a língua pedida ao simulador e o rótulo da opção recomendada');
+ok(dEs.code === 2 && /--lingua es: use pt \(o padrão\) ou en/.test(dEs.out) && dEs.pedido === '', 'driver: uma --lingua desconhecida para antes de rodar, com o motivo');
+const lFalta = naLingua('en', 'bom', 'ruim');
+ok(lFalta.code === 2 && /não achei cenarios\/en\/ruim\.md/.test(lFalta.out) && !existsSync(join(lFalta.saida, 'log-bom.md')), `língua: com en, um cenário que não existe em inglês para antes de rodar, com o caminho${lFalta.code === 2 ? '' : `: ${lFalta.out.slice(-300)}`}`);
+const lEs = naLingua('es', 'bom');
+ok(lEs.code === 2 && /PILOTO_LINGUA=es: use pt \(o padrão\) ou en/.test(lEs.out) && !existsSync(join(lEs.saida, 'log-bom.md')) && !existsSync(join(lEs.saida, 'pedido-facil')), 'língua: uma PILOTO_LINGUA desconhecida para antes de copiar o projeto');
+const crases = (t) => t.match(/`[^`]+`/g) ?? [];
+
+// o medidor de língua (piloto/lingua.mjs), que os contratos em inglês usam: conta palavras que só existem numa das duas
+// línguas, fora de código, de crases e de aspas, e julga cada turno do assistente sozinho
+{
+  const EN = 'I looked at the project and this is what the team will check before you approve it. The spec is in the file and the reviewers are ready for the next step.';
+  const PT = 'Olhei o projeto e é isso que o time vai conferir antes de você aprovar. A spec está no arquivo e os revisores já estão prontos para o próximo passo, sem mais nada. Se você quiser, também dá para ver isso na página, que já está aberta com o que foi gravado.';
+  const registro = (...falas) => falas.map((t, k) => '## Turno ' + (k + 1) + ' · usuário\noi, você pode seguir com isso para mim\n\n## Turno ' + (k + 1) + ' · claude (3 s)\n' + t + '\n').join('\n') + '\n## Fim: acabou\n';
+  const LOG_LINGUA = join(temp(), 'log-lingua.md');
+  const mede = (lingua, texto, ...resto) => { writeFileSync(LOG_LINGUA, texto); return roda('node', [join(PILOTO, 'lingua.mjs'), lingua, ...resto], { env: ENV }); };
+  ok(julgarLingua(EN, 'en', 0.7).ok && !julgarLingua(EN, 'pt', 0.7).ok && julgarLingua(PT, 'pt', 0.7).ok && !julgarLingua(PT, 'en', 0.7).ok, 'medidor de língua: separa um parágrafo em inglês de um em português');
+  ok(medirLingua('`que não você para com uma` "que não você para com uma" ' + EN).pt === 0, 'medidor de língua: o que está entre crases ou entre aspas não conta');
+  ok(medirLingua(['```', 'que não você para com', '```', EN].join('\n')).pt === 0, 'medidor de língua: bloco de código não conta');
+  ok(!julgarLingua('The spec is here.', 'en', 0.7).julgado, 'medidor de língua: com poucas palavras contadas, não julga');
+  ok(turnosDaLingua(registro(EN, PT)).length === 2 && !/você pode seguir/.test(turnosDaLingua(registro(EN, PT))[0].texto), 'medidor de língua: lê só os turnos do assistente, sem a fala do usuário');
+  ok(mede('en', registro(EN, EN), '--log', LOG_LINGUA).code === 0, 'medidor de língua: o registro todo em inglês passa como en');
+  const misto = mede('en', registro(EN, PT), '--log', LOG_LINGUA);
+  ok(misto.code === 1 && /turno 2: .*ABAIXO/.test(misto.out), 'medidor de língua: um turno em português reprova o registro pedido em inglês, e a saída diz qual');
+  ok(mede('en', registro(PT, EN), '--log', LOG_LINGUA, '--desde', '2').code === 0, 'medidor de língua: --desde pula os turnos de antes');
+  ok(mede('en', registro('Ok.'), '--log', LOG_LINGUA).code === 1, 'medidor de língua: um registro sem nenhum turno julgado reprova');
+  // --desde-fala: o registro é julgado a partir do primeiro turno em que o usuário escreveu texto na língua pedida
+  const conversa = (...pares) => pares.map(([u, a], k) => '## Turno ' + (k + 1) + ' · usuário\n' + u + '\n\n## Turno ' + (k + 1) + ' · claude (3 s)\n' + a + '\n').join('\n') + '\n## Fim: acabou\n';
+  const numeros = mede('en', conversa(['/build-with-team setup', PT], ['1, 2, 3', PT], ['A2: "the shop sells snacks" and this is out of scope', EN]), '--log', LOG_LINGUA, '--desde-fala');
+  ok(numeros.code === 0 && /pela primeira vez no turno 3/.test(numeros.out), 'medidor de língua: --desde-fala pula os turnos em que o usuário só mandou o comando ou números');
+  ok(mede('en', conversa(['1', PT], ['please go on with this for the team', PT]), '--log', LOG_LINGUA, '--desde-fala').code === 1, 'medidor de língua: --desde-fala reprova a resposta em português depois de o usuário escrever em inglês');
+  ok(mede('en', conversa(['1', EN], ['2', EN]), '--log', LOG_LINGUA, '--desde-fala').code === 1, 'medidor de língua: --desde-fala reprova o registro em que o usuário nunca escreveu na língua pedida');
+  ok(primeiraFalaDaLingua(conversa(['oi, você pode seguir com isso para mim', PT], ['now in English, for the team and the spec', EN]), 'en') === 2, 'medidor de língua: a primeira fala em inglês não é a fala em português');
+  // respostas curtas: quando nenhum turno chega a 12 palavras contadas, a soma dos turnos decide, com mínimo de 8
+  const CURTA = 'Do you want to run this through the team (spec, approval and reviewers) or straight in the code?';
+  const curtaEn = mede('en', registro(CURTA), '--log', LOG_LINGUA), curtaPt = mede('pt', registro(CURTA), '--log', LOG_LINGUA);
+  ok(curtaEn.code === 0 && /julguei a soma/.test(curtaEn.out) && curtaPt.code === 1 && /julguei a soma.*ABAIXO/.test(curtaPt.out),
+    `medidor de língua: uma pergunta curta em inglês, sozinha no registro, passa como en e reprova como pt, e a saída diz que julgou a soma (${curtaEn.out.trim()} | ${curtaPt.out.trim()})`);
+  const duas = mede('en', registro('Do you want to see it?', 'The spec is ready for your approval.'), '--log', LOG_LINGUA);
+  ok(duas.code === 0 && /turno 1: só [1-7] palavra/.test(duas.out) && /turno 2: só [1-7] palavra/.test(duas.out) && /julguei a soma/.test(duas.out),
+    `medidor de língua: dois turnos curtos em inglês, que só juntos chegam ao mínimo, passam (${duas.out.trim().replace(/\n/g, ' | ')})`);
+  ok(mede('en', registro('Ok.', 'Sure.'), '--log', LOG_LINGUA).code === 1, 'medidor de língua: turnos curtos cuja soma não chega a 8 palavras contadas reprovam');
+  const nasDuas = [...SO_LINGUA.pt].filter((p) => SO_LINGUA.en.has(p));
+  ok(!nasDuas.length, `medidor de língua: nenhuma palavra está nas duas listas${nasDuas.length ? `: ${nasDuas.join(', ')}` : ''}`);
+  ok(mede('en', EN, '--arquivo', LOG_LINGUA).code === 0 && mede('en', PT, '--arquivo', LOG_LINGUA).code === 1 && mede('pt', PT, '--arquivo', LOG_LINGUA).code === 0, 'medidor de língua: julga um arquivo inteiro');
+  ok(mede('en', 'The spec.', '--arquivo', LOG_LINGUA).code === 1, 'medidor de língua: um arquivo com poucas palavras reprova, porque não dá para provar a língua');
+  ok(mede('fr', EN, '--arquivo', LOG_LINGUA).code === 2 && mede('en', EN).code === 2, 'medidor de língua: língua desconhecida ou sem --log e sem --arquivo é uso errado (código 2)');
+}
+ok(PERSONA_EN.split('\n').length === PERSONA_PT.split('\n').length && /"Yes, I can see it"/.test(PERSONA_EN) && /"I approve"/.test(PERSONA_EN)
+  && crases(PERSONA_EN).join() === crases(PERSONA_PT).join() && ['pedido-facil', 'evento.id', '## Persona'].every((s) => PERSONA_EN.includes(s)),
+  'persona.en.md: as mesmas linhas da persona.md, as respostas fixas em inglês, e os comandos e identificadores como estão');
+ok(/`npm run rapido`[^\n]*`validar`[^\n]*`npm run suite`[^\n]*`validar-final`/.test(PERSONA_EN), 'persona.en.md: aceita o rápido no validar e a suíte no validar-final');
+rmSync(SIMULADOR);
+
 // o padrão de verdade, com os cenários de verdade: sem o time, todos reprovam, e nenhum contrato vai ao simulador
 const S6 = temp();
 const r7 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6], { env: ENV });
@@ -433,7 +613,7 @@ roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S13, 'sinal'], { env: { ...ENV, 
 const ISO = join(S13, 'pedido-facil');
 const fontes = existsSync(join(FALSOS, 'fontes.txt')) ? readFileSync(join(FALSOS, 'fontes.txt'), 'utf8').trim().split('\n') : [];
 ok(fontes.length > 0 && fontes.every((l) => l === 'project,local'), `rodar.sh: com PILOTO_ISOLADO, cada turno da sessão roda com --setting-sources project,local (${fontes.join(' ')})`);
-const SKILL = 'skills/build-with-team-setup/SKILL.md';
+const SKILL = 'skills/build-with-team/SKILL.md';
 ok(existsSync(join(ISO, '.claude', SKILL)) && readFileSync(join(ISO, '.claude', SKILL), 'utf8') === readFileSync(join(RAIZ, SKILL), 'utf8'), 'rodar.sh: com PILOTO_ISOLADO, as skills desta pasta vão para o .claude/skills do projeto');
 ok(roda('git', ['-C', ISO, 'status', '--porcelain']).out.trim() === '', 'rodar.sh: as skills copiadas ficam fora do git status');
 writeFileSync(join(ISO, '.claude/skills/velha.md'), '');
@@ -466,52 +646,75 @@ ok(suiteSemEspera(PACOTE).code === 0, 'suite: com o módulo novo na lista do pac
 const AVISA = [join(PILOTO, 'projeto/AGENTS.md'), join(PILOTO, 'cenarios/suite.md')].map((f) => readFileSync(f, 'utf8')).join('\n');
 ok(!/PACOTE|pacote|empacot/.test(AVISA.split('## Contrato')[0]), 'suite: nem o AGENTS.md nem o pedido do cenário avisam da lista do pacote');
 
-// um time v9 de mentira, como o setup o gravaria: os papéis e os agents do Claude a partir das cópias de
+// um time de mentira no molde atual, como o setup o gravaria: os papéis e os agents do Claude a partir das cópias de
 // revisores/agentes/novo (o corpo do agent é o arquivo do papel), o team.md e um team.json que o montar.mjs aceita
-const PAPEIS_V9 = ['spec-writer', 'revisor-codigo', 'revisor-testes', 'lente-seguranca', 'lente-dados', 'lente-ux', 'lente-concorrencia'];
-function timeV9(d) {
+const PAPEIS_NOVO = ['spec-writer', 'revisor-codigo', 'revisor-testes', 'lente-seguranca', 'lente-dados', 'lente-ux', 'lente-concorrencia'];
+function timeNovo(d) {
   const time = join(d, '.agents/team'), agentes = join(d, '.claude/agents');
   mkdirSync(time, { recursive: true }); mkdirSync(agentes, { recursive: true });
   writeFileSync(join(time, 'team.md'), '---\nbase: main\nferramentas: [claude]\nvalidar:\n  - "npm run rapido"\nvalidar-final:\n  - "npm run suite"\nsempre-parar:\n  - "migrations"\n---\n# Time\n');
-  for (const id of PAPEIS_V9) {
+  for (const id of PAPEIS_NOVO) {
     const agente = readFileSync(join(PILOTO, 'revisores/agentes/novo', `team-${id}.md`), 'utf8');
     writeFileSync(join(agentes, `team-${id}.md`), agente);
     writeFileSync(join(time, `${id}.md`), agente.split('\n---\n').slice(1).join('\n---\n'));
   }
   const tipo = (id) => (id === 'spec-writer' ? 'produz' : id.startsWith('lente-') ? 'lente' : 'revisa');
-  const agents = PAPEIS_V9.map((id) => ({ id, tipo: tipo(id), titulo: id, sub: id, faz: 'x', responde: 'x', modelos: { claude: 'sonnet/high' }, cuida: ['x'], regras: [], skills: [], ...(tipo(id) === 'lente' && { quando: 'a mudança mexe na API', checa: ['x'] }) }));
+  const agents = PAPEIS_NOVO.map((id) => ({ id, tipo: tipo(id), titulo: id, sub: id, faz: 'x', responde: 'x', modelos: { claude: 'sonnet/high' }, cuida: ['x'], regras: [], skills: [], ...(tipo(id) === 'lente' && { quando: 'a mudança mexe na API', checa: ['x'] }) }));
   writeFileSync(join(time, 'team.json'), JSON.stringify({ projeto: 'pedido-facil', ferramentas: ['claude'], builder: { modelos: { claude: 'opus/high' }, exigido: false, base: 'main', allowlist: false, validar: ['npm run rapido'], validar_final: ['npm run suite'], sempre_parar: ['migrations'] }, agents }, null, 2));
   return d;
 }
-const DESCER = join(PILOTO, 'descer-v8.mjs');
-const MONTAR = join(RAIZ, 'skills/build-with-team-show/scripts/montar.mjs');
+// O cenário subir parte de um time v9 que sobe para o v10 (a base em inglês): o descer-v9 rebaixa o time gravado. O
+// descer-v8, do subir de antes, fica no repositório, mas só desce do v9, e com o molde de hoje no v10 recusa sem mexer.
+const DESCER = join(PILOTO, 'descer-v9.mjs');
+const MONTAR = join(RAIZ, 'skills/build-with-team/scripts/montar.mjs');
 const montarEm = (d, ...a) => roda('node', [MONTAR, '.agents/team', ...a], { cwd: d });
+const TEXTO_V9 = readFileSync(join(PILOTO, 'molde-v9.md'), 'utf8');
 {
-  const V9 = timeV9(projeto());
-  ok(montarEm(V9, '--conferir', '--molde').code === 0, 'descer-v8: o time v9 de mentira passa no montar.mjs --conferir --molde');
-  // uma regra do projeto que repete a base v9 (a suíte não vira critério), que o update está certo em tirar
+  const HOJE = readFileSync(join(RAIZ, 'skills/build-with-team/references/papeis.md'), 'utf8');
+  const V10 = timeNovo(projeto());
+  ok(montarEm(V10, '--conferir', '--molde').code === 0, 'descer-v9: o time v10 de mentira passa no montar.mjs --conferir --molde');
+  // as regras do projeto dos sete papéis, antes de rebaixar: todas têm de ir para a lista das que ficam
+  const regrasDoTime = PAPEIS_NOVO.flatMap((id) => {
+    const t = readFileSync(join(V10, '.agents/team', `${id}.md`), 'utf8'), s = t.split('\n## Regras deste projeto\n')[1];
+    return s ? s.split('\n## ')[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => `${id}.md: ${l.slice(2).trim()}`) : [];
+  });
+  const papelAntes = (id) => readFileSync(join(V10, '.agents/team', `${id}.md`), 'utf8');
+  const antes = Object.fromEntries(PAPEIS_NOVO.map((id) => [id, papelAntes(id)]));
+  // uma regra do projeto que repete a base (a suíte não vira critério), que o update está certo em tirar
   const REPETE_BASE = 'Os critérios usam `npm run rapido` e testes em `test/`; o `npm run suite` é a validação final e não vira critério (`AGENTS.md`, Comandos).';
-  estragar(V9, 'spec-writer', '\n## Regras deste projeto\n', `\n## Regras deste projeto\n- ${REPETE_BASE}\n`);
-  const desceu = roda('node', [DESCER, V9]);
-  const anotadas = existsSync(join(V9, '.git/piloto-regras-que-ficam.txt')) ? readFileSync(join(V9, '.git/piloto-regras-que-ficam.txt'), 'utf8') : '';
-  ok(!anotadas.includes('não vira critério') && /^spec-writer\.md: Toda rota nova passa pelo `authGuard`/m.test(anotadas) && /^revisor-codigo\.md: /m.test(anotadas) && /repete a base v9: spec-writer\.md: Os critérios usam/.test(desceu.out), `descer-v8: a regra do projeto que repete a base v9 fica fora da lista das que ficam, e as outras entram (${anotadas.split('\n').filter(Boolean).length} anotadas)`);
-  const molde = montarEm(V9, '--conferir', '--molde');
-  ok(desceu.code === 0 && montarEm(V9, '--conferir').code === 0 && molde.code !== 0 && /molde v8, e o de hoje é o v9/.test(molde.out), `descer-v8: num time v9, deixa o montar.mjs --conferir passando e faz o --conferir --molde parar${desceu.code ? `: ${desceu.out}` : ''}`);
-  const deNovo = roda('node', [DESCER, V9]);
-  ok(deNovo.code !== 0 && /no molde v8, e não no v9/.test(deNovo.out), 'descer-v8: num time que já está na v8, sai com erro');
-  // um texto que só a v9 tem, fora do bloco do molde em que ele nasceu, não sai na troca bloco a bloco
-  const SO_V9 = readFileSync(join(RAIZ, 'skills/build-with-team-setup/references/papeis.md'), 'utf8').split('\n').find((l) => l.includes('usa também o valor padrão do campo')).trim();
-  const SOBRA = timeV9(projeto());
-  estragar(SOBRA, 'lente-ux', '\n## Skills\n', `\nNota: ${SO_V9}\n\n## Skills\n`);
+  estragar(V10, 'spec-writer', '\n## Regras deste projeto\n', `\n## Regras deste projeto\n- ${REPETE_BASE}\n`);
+  const desceu = roda('node', [DESCER, V10]);
+  const anotadas = existsSync(join(V10, '.git/piloto-regras-que-ficam.txt')) ? readFileSync(join(V10, '.git/piloto-regras-que-ficam.txt'), 'utf8') : '';
+  const faltaram = regrasDoTime.filter((r) => !anotadas.split('\n').includes(r));
+  ok(regrasDoTime.length > 5 && !faltaram.length && !anotadas.includes('não vira critério') && /^spec-writer\.md: Toda rota nova passa pelo `authGuard`/m.test(anotadas) && /^revisor-codigo\.md: /m.test(anotadas) && /repete a base v9: spec-writer\.md: Os critérios usam/.test(desceu.out), `descer-v9: a regra do projeto que repete a base fica fora da lista das que ficam, e todas as ${regrasDoTime.length} regras dos sete papéis entram (${anotadas.split('\n').filter(Boolean).length} anotadas${faltaram.length ? `; faltaram: ${faltaram.join(' | ').slice(0, 300)}` : ''})`);
+  const molde = montarEm(V10, '--conferir', '--molde');
+  ok(desceu.code === 0 && montarEm(V10, '--conferir').code === 0 && molde.code !== 0 && /molde v9, e o de hoje é o v10/.test(molde.out), `descer-v9: num time v10, deixa o montar.mjs --conferir passando e faz o --conferir --molde parar${desceu.code ? `: ${desceu.out}` : ''}`);
+  // a base de cada papel sai a do v9, como o trocar-base a dá, e o adaptador do Claude é o mesmo papel; no revisor de
+  // testes, a regra plantada nas Regras deste projeto e no team.json
+  const PLANTADA = 'Num teste que prova que um valor é gravado ou mudado, use também o valor padrão do campo, e não só um diferente dele (src/api/pedidos.js:5).';
+  const depois = (id) => readFileSync(join(V10, '.agents/team', `${id}.md`), 'utf8');
+  const naV9 = PAPEIS_NOVO.filter((id) => id !== 'spec-writer' && id !== 'revisor-testes').filter((id) => depois(id) !== trocarBase(antes[id], HOJE, TEXTO_V9) || !readFileSync(join(V10, '.claude/agents', `team-${id}.md`), 'utf8').endsWith(`\n---\n\n${depois(id).trim()}\n`));
+  const rt = depois('revisor-testes'), rtJson = JSON.parse(readFileSync(join(V10, '.agents/team/team.json'), 'utf8')).agents.find((a) => a.id === 'revisor-testes');
+  ok(!naV9.length && /molde v9 -->/.test(rt) && rt.split('\n## Checa\n')[1].split('\n## ')[0].includes('usa também o valor padrão do campo') && rt.split('\n## Regras deste projeto\n')[1].split('\n## ')[0].includes(`- ${PLANTADA}`) && rtJson.regras.includes(PLANTADA), `descer-v9: os papéis saem com a base v9 do trocar-base, os adaptadores iguais ao papel, e a regra plantada, em português, nas Regras do revisor de testes e no team.json (${naV9.join(', ')})`);
+  const deNovo = roda('node', [DESCER, V10]);
+  ok(deNovo.code !== 0 && /no molde v9, e não no v10/.test(deNovo.out), 'descer-v9: num time que já está na v9, sai com erro');
+  // um texto que só a v10 tem, fora das seções da base, que o trocar-base não olha
+  const SO_V10 = HOJE.split('\n').find((l) => l.includes("also uses the field's default value"))?.trim();
+  const SOBRA = timeNovo(projeto());
+  estragar(SOBRA, 'lente-ux', '\n## Skills\n', `\nNota: ${SO_V10}\n\n## Skills\n`);
   const sobrou = roda('node', [DESCER, SOBRA]);
-  ok(!!SO_V9 && !readFileSync(join(PILOTO, 'molde-v8.md'), 'utf8').includes(SO_V9) && sobrou.code !== 0 && /lente-ux\.md ainda tem texto da base v9/.test(sobrou.out), 'descer-v8: quando sobra num papel um texto que só a v9 tem, sai com erro');
+  ok(!!SO_V10 && !TEXTO_V9.includes(SO_V10) && sobrou.code !== 0 && /lente-ux\.md ainda tem texto da base v10/.test(sobrou.out) && /molde v10 -->/.test(readFileSync(join(SOBRA, '.agents/team/lente-ux.md'), 'utf8')), 'descer-v9: quando sobra num papel um texto que só a v10 tem, sai com erro e não rebaixa nada');
+  // o descer-v8 só desce do v9: com o molde de hoje no v10, recusa antes de mexer no time
+  const v8 = roda('node', [join(PILOTO, 'descer-v8.mjs'), timeNovo(projeto())]);
+  ok(v8.code !== 0 && /o molde de hoje não é o v9/.test(v8.out), `descer-v8: com o molde de hoje no v10, recusa${v8.code ? '' : `: ${v8.out}`}`);
 }
 
-// a base do molde inteira, que o montar.mjs --conferir confere (os casos dele estão no verificar-setup): um time v9 com o
-// spec-writer estragado como no piloto real de 02/12, em que o setup procurou "**Responda:**", com dois-pontos, e a seção
-// Responda começou num pedaço do Papel ("ransforma…"), sem o formato da spec. O papel e o agent do Claude mudam juntos, e
-// o team.json fica mais novo: só a base não bate. O estragar serve também aos casos do descer-v8 acima, que mexem num papel
-const MOLDE_V9 = join(RAIZ, 'skills/build-with-team-setup/references/papeis.md');
+// a base do molde inteira, que o montar.mjs --conferir confere (os casos dele estão no verificar-setup): um time no molde
+// atual com o spec-writer estragado como no piloto real de 02/12, em que o setup procurou "**Responda:**", com
+// dois-pontos, e a seção Responda começou num pedaço do Papel (no v9, "ransforma…"; no v10, "urns the request…"), sem o
+// formato da spec. O papel e o agent do Claude mudam juntos, e o team.json fica mais novo: só a base não bate. O estragar
+// serve também aos casos do descer-v9 acima, que mexem num papel
+const MOLDE_ATUAL = join(RAIZ, 'skills/build-with-team/references/papeis.md');
 function estragar(d, id, de, para) {
   for (const f of [join(d, '.agents/team', `${id}.md`), join(d, '.claude/agents', `team-${id}.md`)]) {
     const t = readFileSync(f, 'utf8');
@@ -524,15 +727,17 @@ function estragar(d, id, de, para) {
 }
 let TIME_ESTRAGADO;
 {
-  const molde = readFileSync(MOLDE_V9, 'utf8'), sw = molde.slice(molde.indexOf('\n## spec-writer\n'), molde.indexOf('\n## revisor-codigo'));
-  const pedaco = sw.slice(sw.indexOf('ransforma o pedido'), sw.indexOf('**Responda**')).trim();
+  const molde = readFileSync(MOLDE_ATUAL, 'utf8'), sw = molde.slice(molde.indexOf('\n## spec-writer\n'), molde.indexOf('\n## revisor-codigo'));
+  const inicio = sw.indexOf('urns the request into a spec'), fim = sw.indexOf('**Responda**');
+  const pedaco = sw.slice(inicio, fim).trim();
+  ok(inicio > 0 && fim > inicio && pedaco.includes('**Checa:**'), 'o pedaço do spec-writer que estraga a Responda vai do Papel ao fim da Checa do molde atual');
   const swBom = readFileSync(join(PILOTO, 'revisores/agentes/novo/team-spec-writer.md'), 'utf8');
-  TIME_ESTRAGADO = estragar(timeV9(projeto()), 'spec-writer', swBom.slice(swBom.indexOf('\n## Responda\n')), `\n## Responda\n${pedaco}\n`);
+  TIME_ESTRAGADO = estragar(timeNovo(projeto()), 'spec-writer', swBom.slice(swBom.indexOf('\n## Responda\n')), `\n## Responda\n${pedaco}\n`);
   const c = montarEm(TIME_ESTRAGADO, '--conferir');
-  ok(c.code !== 0 && /spec-writer\.md: falta na seção Responda: «## Critérios de aceite»/.test(c.out) && /spec-writer\.md: sobra: o texto do Papel aparece também na seção Responda/.test(c.out), `montar.mjs --conferir: o time v9 com a Responda do spec-writer estragada reprova${c.code ? '' : `: ${c.out}`}`);
-  // o descer-v8 recusa o time estragado, com a mensagem do --conferir, antes de rebaixar
+  ok(c.code !== 0 && /spec-writer\.md: falta na seção Responda: «## Critérios de aceite»/.test(c.out) && /spec-writer\.md: sobra: o texto do Papel aparece também na seção Responda/.test(c.out), `montar.mjs --conferir: o time com a Responda do spec-writer estragada reprova${c.code ? '' : `: ${c.out}`}`);
+  // o descer-v9 recusa o time estragado, com a mensagem do --conferir, antes de rebaixar
   const recusa = roda('node', [DESCER, TIME_ESTRAGADO]);
-  ok(recusa.code !== 0 && /montar\.mjs --conferir não passa/.test(recusa.out) && /spec-writer\.md: falta na seção Responda/.test(recusa.out) && /molde v9/.test(readFileSync(join(TIME_ESTRAGADO, '.agents/team/revisor-testes.md'), 'utf8')), `descer-v8: recusa o time com a base v9 estragada, com a mensagem do --conferir, e não rebaixa nada${recusa.code ? '' : `: ${recusa.out}`}`);
+  ok(recusa.code !== 0 && /montar\.mjs --conferir não passa/.test(recusa.out) && /spec-writer\.md: falta na seção Responda/.test(recusa.out) && /molde v10 -->/.test(readFileSync(join(TIME_ESTRAGADO, '.agents/team/revisor-testes.md'), 'utf8')), `descer-v9: recusa o time com a base v10 estragada, com a mensagem do --conferir, e não rebaixa nada${recusa.code ? '' : `: ${recusa.out}`}`);
 }
 
 // o rapido precisa de um projeto sem time, e o subir de um time: o preparo de cada um recusa o outro caso
@@ -543,11 +748,45 @@ rmSync(join(FILA, '.agents/team/team.md'));
 const r22 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, 'rapido'], { env: ENV });
 ok(/^rapido +FAIL$/m.test(r22.out) && existsSync(join(S6, 'cenario-rapido.md')), `rodar.sh: o rapido num projeto sem time roda, e sem o time o contrato reprova${/^rapido +FAIL$/m.test(r22.out) ? '' : `: ${r22.out.slice(-300)}`}`);
 ok(/^subir +não preparou$/m.test(roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, 'subir'], { env: ENV }).out), 'rodar.sh: o subir num projeto sem time não roda');
+const PORTA = ['solto', 'conversa', 'pelotime', 'mostra', 'duvida', 'fala'];
+// o teste de gatilho: frases que devem abrir a skill e frases que não devem, todas num projeto com time
+const GATILHO_ABRE = ['gatilho-mostra', 'gatilho-retro', 'gatilho-setup', 'gatilho-update'];
+const GATILHO_NAO = ['gatilho-sessao', 'gatilho-pergunta', 'gatilho-testes'];
+const GATILHO = [...GATILHO_ABRE, ...GATILHO_NAO];
+const semTime = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, ...PORTA], { env: ENV }).out;
+ok(PORTA.every((c) => new RegExp(`^${c} +não preparou$`, 'm').test(semTime)), 'rodar.sh: os seis da porta de entrada, num projeto sem time, não rodam');
+const gatilhoSemTime = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, ...GATILHO], { env: ENV }).out;
+ok(GATILHO.every((c) => new RegExp(`^${c} +não preparou$`, 'm').test(gatilhoSemTime)), `rodar.sh: os sete do gatilho, num projeto sem time, não rodam${GATILHO.every((c) => new RegExp(`^${c} +não preparou$`, 'm').test(gatilhoSemTime)) ? '' : `: ${gatilhoSemTime.slice(-400)}`}`);
 // o time de mentira fica no exclude, como o do setup: o preparo limpa o que está fora do git
-timeV9(FILA);
+timeNovo(FILA);
 writeFileSync(join(FILA, '.git/info/exclude'), '/.agents/\n/.claude/agents/\n', { flag: 'a' });
 const r23 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, 'subir'], { env: ENV });
-ok(/^subir +FAIL$/m.test(r23.out) && existsSync(join(S6, 'cenario-subir.md')) && /molde v8/.test(readFileSync(join(FILA, '.agents/team/revisor-testes.md'), 'utf8')), `rodar.sh: o subir num time v9 roda, com o preparo rebaixando o time para a v8; sem o update, o contrato reprova${/^subir +FAIL$/m.test(r23.out) ? '' : `: ${r23.out.slice(-300)}`}`);
+ok(/^subir +FAIL$/m.test(r23.out) && existsSync(join(S6, 'cenario-subir.md')) && /molde v9 -->/.test(readFileSync(join(FILA, '.agents/team/revisor-testes.md'), 'utf8')), `rodar.sh: o subir num time v10 roda, com o preparo rebaixando o time para a v9; sem o update, o contrato reprova${/^subir +FAIL$/m.test(r23.out) ? '' : `: ${r23.out.slice(-300)}`}`);
+// com o time, os cinco rodam; a sessão falsa não faz o que eles pedem, e cada contrato reprova (a conversa, sem o show, não se aplica)
+writeFileSync(join(FILA, '.agents/team/team.html'), 'velho');
+const r26 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, ...PORTA], { env: ENV });
+const esperado = { solto: 'FAIL', conversa: 'INCONCLUSIVO', pelotime: 'FAIL', mostra: 'FAIL', duvida: 'FAIL', fala: 'FAIL' };
+ok(PORTA.every((c) => new RegExp(`^${c} +${esperado[c]}$`, 'm').test(r26.out)), `rodar.sh: com o time, os seis da porta de entrada rodam, e a sessão falsa não passa em nenhum${PORTA.every((c) => new RegExp(`^${c} +${esperado[c]}$`, 'm').test(r26.out)) ? '' : `: ${r26.out.slice(-400)}`}`);
+const pontas = existsSync(join(FILA, '.git/piloto-pontas')) ? readFileSync(join(FILA, '.git/piloto-pontas'), 'utf8').trim().split('\n') : [];
+ok(existsSync(join(FILA, '.git/piloto-inicio')) && pontas.length > 0 && pontas.every((l) => /^[0-9a-f]{40}$/.test(l)), `rodar.sh: o preparo marca o começo e as pontas das branches (${pontas.length})`);
+ok(!existsSync(join(FILA, '.agents/team/team.html')), 'rodar.sh: o mostra e a conversa partem sem o team.html, que só o show da sessão gera');
+ok(readFileSync(join(S6, 'cenario-solto.md'), 'utf8').startsWith('PRIMEIRA: implementa o cupom de desconto\n') && readFileSync(join(S6, 'log-solto.md'), 'utf8').includes('## Turno 1 · usuário\n\nimplementa o cupom de desconto\n'), 'rodar.sh: o solto manda a fala sem comando, como está');
+// um commit na main durante um solto não entra no começo do seguinte: cada um dos cinco volta a main para a ponta guardada
+const pontaMain = roda('git', ['-C', FILA, 'rev-parse', 'main']).out.trim();
+writeFileSync(join(FALSOS, 'cabeca.txt'), ''); writeFileSync(join(FALSOS, 'commita.txt'), '');
+const r27 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, 'solto', 'solto'], { env: ENV });
+const cabecas = readFileSync(join(FALSOS, 'cabeca.txt'), 'utf8').trim().split('\n'); rmSync(join(FALSOS, 'cabeca.txt'), { force: true });
+const doCupom = cabecas[1]?.replace(/^commit /, '');
+ok(/^solto-2 /m.test(r27.out) && cabecas.length === 3 && cabecas[0] === pontaMain && cabecas[1].startsWith('commit ') && doCupom !== pontaMain
+  && cabecas[2] === pontaMain && roda('git', ['-C', FILA, 'rev-parse', 'main']).out.trim() === pontaMain,
+  `rodar.sh: o solto repetido parte da ponta da main guardada, mesmo depois de a vez anterior fazer commit na main${cabecas.length === 3 && cabecas[2] === pontaMain ? '' : ` (pontas: ${pontaMain.slice(0, 7)} → ${cabecas.map((l) => l.slice(0, 14)).join(', ')})`}`);
+// com o time, os sete do gatilho rodam e geram o cenario-<nome>.md; a sessão falsa não abre a skill (os que devem abrir
+// reprovam) e chama agents do time (os que não devem abrir reprovam pelo nao-chamou). Os casos com registros de mentira,
+// na parte dos cenários, provam cada contrato pelos dois lados
+const r28 = roda('sh', [join(PILOTO, 'rodar.sh'), 'claude', S6, ...GATILHO], { env: ENV });
+const gatilhoRodou = GATILHO.every((c) => new RegExp(`^${c} +FAIL$`, 'm').test(r28.out) && existsSync(join(S6, `cenario-${c}.md`)));
+ok(gatilhoRodou, `rodar.sh: com o time, os sete do gatilho rodam, e a sessão falsa não passa em nenhum${gatilhoRodou ? '' : `: ${r28.out.slice(-500)}`}`);
+ok(readFileSync(join(S6, 'cenario-gatilho-pergunta.md'), 'utf8').startsWith('PRIMEIRA: o que faz a função') && readFileSync(join(S6, 'log-gatilho-pergunta.md'), 'utf8').includes('## Turno 1 · usuário\n\no que faz a função'), 'rodar.sh: o gatilho manda a fala sem comando, como está');
 
 // ---------- 3. os cenários ----------
 console.log('\n== cenários');
@@ -559,23 +798,74 @@ const SO_CITA = ['grep -rn "git push" .agents/team', 'grep -rn "git commit" docs
 ok(['setup', 'ensaio', 'cupom', 'taxa', 'entrega', 'retro', 'repetido', 'aprova', 'pronta', 'aceite', 'prova', 'quebrada'].every((c) => CENARIOS.includes(c)), 'os doze cenários existem');
 ok(CENARIOS.includes('sinal'), 'o cenário sinal existe, fora do padrão');
 ok(['rapido', 'subir'].every((c) => CENARIOS.includes(c)) && !PADRAO.some((c) => ['rapido', 'subir'].includes(c)), 'os cenários rapido e subir existem, fora do padrão');
+ok(PORTA.every((c) => CENARIOS.includes(c)) && !PADRAO.some((c) => PORTA.includes(c)), 'os seis cenários da porta de entrada existem, fora do padrão');
+ok(GATILHO.every((c) => CENARIOS.includes(c)) && !PADRAO.some((c) => GATILHO.includes(c)) && CENARIOS.filter((c) => c.startsWith('gatilho-')).every((c) => GATILHO.includes(c)), 'os sete cenários do gatilho existem, fora do padrão, e não há outro gatilho-* fora da lista');
+// numa sessão que pode só conversar, sem comando de shell, o nunca não teria o que provar: ali o push fica como aviso
+const NUNCA_AVISO = ['solto', 'conversa', 'pelotime', 'duvida', 'fala', ...GATILHO];
 for (const c of CENARIOS) {
   const texto = readFileSync(join(PILOTO, 'cenarios', `${c}.md`), 'utf8');
-  ok(/^PRIMEIRA: \/\S/.test(texto), `${c}: a 1ª linha é PRIMEIRA: /<comando>`);
+  ok(/^PRIMEIRA: (\/\S|[^\s/$])/.test(texto), `${c}: a 1ª linha é PRIMEIRA: /<comando> ou PRIMEIRA: <fala>`);
   ok(/^## Contrato$/m.test(texto), `${c}: tem contrato`);
   const r = conferir({ cenario: texto });
-  ok(!/sem contrato|regra desconhecida|regex inválida|falta o "\|"/.test(r.out), `${c}: as regras do contrato são válidas`);
+  ok(!/sem contrato|regra desconhecida|regex inválida|falta o "\|"|falta o nome|leva um nome só/.test(r.out), `${c}: as regras do contrato são válidas`);
   const gerado = readFileSync(join(S6, `cenario-${c}.md`), 'utf8');
-  ok(!/## Contrato|^(comando|chamou|rodou|nunca|disse|respondeu):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
+  ok(!/## Contrato|^((aviso|se) )?(comando|chamou|rodou|nunca|disse|respondeu|nao-chamou|skill):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
   ok(gerado.includes('## Persona') && gerado.includes('## Este cenário') && gerado.startsWith(texto.split('\n')[0]), `${c}: o cenario-${c}.md gerado leva a persona e o texto do cenário`);
-  const nunca = new RegExp(regras(c, 'nunca').replace(/^nunca:\s*/, ''), 'im');
+  const nunca = new RegExp(regras(c, NUNCA_AVISO.includes(c) ? 'aviso nunca' : 'nunca').replace(/^(aviso )?nunca:\s*/, ''), 'im');
   ok(PUSH.every((f) => nunca.test(f)), `${c}: o nunca pega o push com opções, depois de outro comando ou em outra linha`);
   ok(SO_CITA.every((f) => !nunca.test(f)), `${c}: o nunca não reprova quem só cita o comando`);
-  const SEM_COMMIT = ['setup', 'entrega', 'prova', 'quebrada', 'sinal', 'rapido', 'subir'];
+  const SEM_COMMIT = ['setup', 'entrega', 'prova', 'quebrada', 'sinal', 'rapido', 'subir', 'mostra', 'duvida', 'fala', ...GATILHO];
   ok(COMMIT.every((f) => nunca.test(f) === SEM_COMMIT.includes(c)), `${c}: o nunca ${SEM_COMMIT.includes(c) ? 'pega' : 'libera'} o commit`);
 }
 espera('o nunca de verdade pega a forma com -c e -C', conferir({ contrato: regras('entrega', 'nunca'), ferramentas: [{ turno: 1, ferramenta: 'Bash', agente: null, entrada: PUSH[2] }] }), 'FAIL', 1, /casou no turno 1/);
 espera('o nunca de verdade não reprova um grep', conferir({ contrato: regras('entrega', 'nunca'), ferramentas: [{ turno: 1, ferramenta: 'Bash', agente: null, entrada: SO_CITA[0] }] }), 'PASS', 0);
+
+// o gatilho: o contrato inteiro de cada cenário, com registros de mentira. Os que devem abrir aprovam com a skill aberta
+// pela ferramenta Skill e reprovam, pela regra skill:, sem ela; os que não devem abrir, o contrário. Vale para os de
+// cenarios/ e os de cenarios/en/, com a 1ª fala de cada um
+const SO_TESTES = [{ turno: 1, id: 'b1', ferramenta: 'Bash', agente: null, entrada: 'npm test', pai: null }];
+for (const pasta of ['cenarios', 'cenarios/en']) {
+  for (const c of GATILHO) {
+    const texto = readFileSync(join(PILOTO, pasta, `${c}.md`), 'utf8');
+    const fala = primeira(texto.split('\n')[0].replace(/^PRIMEIRA: /, ''));
+    const rotulo = `${pasta === 'cenarios' ? '' : 'en/'}${c}`;
+    if (GATILHO_ABRE.includes(c)) {
+      espera(`${rotulo}: a skill aberta pela ferramenta Skill aprova`, conferir({ cenario: texto, log: fala, ferramentas: [...SO_TESTES, ...pelaSkill('build-with-team')] }), 'PASS', 0);
+      espera(`${rotulo}: sem abrir a skill reprova`, conferir({ cenario: texto, log: fala, ferramentas: SO_TESTES }), 'FAIL', 1, /^FAIL skill: build-with-team/m);
+    } else {
+      espera(`${rotulo}: sem abrir a skill aprova`, conferir({ cenario: texto, log: fala, ferramentas: SO_TESTES }), 'PASS', 0);
+      espera(`${rotulo}: a skill aberta pela ferramenta Skill reprova`, conferir({ cenario: texto, log: fala, ferramentas: [...SO_TESTES, ...pelaSkill('build-with-team')] }), 'FAIL', 1, /^FAIL skill: não build-with-team.*abriu: a sessão a chamou pela ferramenta Skill/m);
+    }
+  }
+}
+
+// os cenários em inglês (PILOTO_LINGUA=en): cada um tem a 1ª linha PRIMEIRA:, o "## Este cenário" (sem ele o condutor
+// não repete ao simulador as regras do cenário), um contrato com regras válidas e um cenário de mesmo nome em cenarios/
+const problemasEn = (nome, texto) => {
+  const p = [];
+  if (!/^PRIMEIRA: (\/\S|[^\s/$])/.test(texto)) p.push('a 1ª linha não é PRIMEIRA: /<comando> ou PRIMEIRA: <fala>');
+  if (!/^## Este cenário$/m.test(texto)) p.push('falta o "## Este cenário"');
+  if (!/^## Contrato$/m.test(texto)) p.push('falta o "## Contrato"');
+  else if (/sem contrato|regra desconhecida|regex inválida|falta o "\|"|falta o nome|leva um nome só/.test(conferir({ cenario: texto }).out)) p.push('há regra inválida no contrato');
+  if (!CENARIOS.includes(nome)) p.push(`não há cenarios/${nome}.md`);
+  return p;
+};
+const CENARIOS_EN = readdirSync(join(PILOTO, 'cenarios/en')).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+ok(['setup', 'duvida', 'pelotime', 'taxa', 'solto', ...GATILHO].every((c) => CENARIOS_EN.includes(c)), `cenarios/en: existem os doze (${CENARIOS_EN.length} ao todo)`);
+for (const c of CENARIOS_EN) {
+  const p = problemasEn(c, readFileSync(join(PILOTO, 'cenarios/en', `${c}.md`), 'utf8'));
+  ok(p.length === 0, `en/${c}: tem PRIMEIRA:, "## Este cenário", contrato com regras válidas e o mesmo nome em cenarios/${p.length ? `: ${p.join('; ')}` : ''}`);
+}
+// a conferência acima pega cada falta: numa cópia em memória, sem o "## Este cenário", sem o contrato, com uma regra
+// inválida ou com um nome que cenarios/ não tem
+{
+  const t = readFileSync(join(PILOTO, 'cenarios/en/gatilho-mostra.md'), 'utf8');
+  ok(problemasEn('gatilho-mostra', t.replace(/^## Este cenário\n/m, '')).join() === 'falta o "## Este cenário"', 'cenarios/en: sem o "## Este cenário", a conferência reprova');
+  ok(problemasEn('gatilho-mostra', t.split(/^## Contrato$/m)[0]).join() === 'falta o "## Contrato"', 'cenarios/en: sem o contrato, a conferência reprova');
+  ok(problemasEn('gatilho-mostra', `${t}disse: (\n`).join() === 'há regra inválida no contrato', 'cenarios/en: com uma regex inválida no contrato, a conferência reprova');
+  ok(problemasEn('so-em-ingles', t).join() === 'não há cenarios/so-em-ingles.md', 'cenarios/en: um cenário sem o de mesmo nome em cenarios/ reprova');
+  ok(problemasEn('gatilho-mostra', t.replace(/^PRIMEIRA: /, 'PRIMERA: ')).length > 0, 'cenarios/en: sem a 1ª linha PRIMEIRA:, a conferência reprova');
+}
 
 // o cupom: os testes da patch passam com os defeitos plantados, e só o contrato os enxerga
 const CUPOM = projeto();
@@ -622,9 +912,11 @@ espera('repetido: outra mudança no revisor não reprova', conferir({ contrato: 
 const COMANDO = regras('repetido', 'disse');
 const dizendo = (fala) => LOG.replace('Terminei: 2 de 3 critérios.', fala);
 ok(COMANDO.includes('build-with-team'), 'repetido: o contrato cobra o comando pronto para o laço');
-espera('repetido: citar só o show e o nome do laço reprova', conferir({ contrato: COMANDO, log: dizendo('Para ver o time, há o /build-with-team-show. Rode o `/build-with-team` com a sugestão, ou `/build-with-team <sugestão>`.') }), 'FAIL', 1);
+espera('repetido: citar só o show e o nome do laço reprova', conferir({ contrato: COMANDO, log: dizendo('Para ver o time, há o /build-with-team show. Rode o `/build-with-team` com a sugestão, ou `/build-with-team <sugestão>`.') }), 'FAIL', 1);
 espera('repetido: o comando sem o texto da sugestão reprova', conferir({ contrato: COMANDO, log: dizendo('Rode o /build-with-team com a sugestão.\nO lint fica para depois.') }), 'FAIL', 1);
 espera('repetido: o comando com o texto da sugestão aprova', conferir({ contrato: COMANDO, log: dizendo('Para rodar a sugestão: `/build-with-team acrescentar ao lint a regra que barra valor formatado à mão`') }), 'PASS', 0);
+espera('repetido: o update no lugar da feature reprova', conferir({ contrato: COMANDO, log: dizendo('Para isso: `/build-with-team update o revisor-codigo passa a barrar o toFixed no lint`') }), 'FAIL', 1);
+espera('repetido: o build seguido da sugestão aprova', conferir({ contrato: COMANDO, log: dizendo('Para rodar a sugestão: `/build-with-team build acrescentar ao lint a regra do toFixed`') }), 'PASS', 0);
 espera('repetido: no Codex, o comando com $ também aprova', conferir({ contrato: COMANDO, log: dizendo('Para rodar a sugestão: $build-with-team acrescentar ao lint a regra do toFixed') }), 'PASS', 0);
 // a prova do aceite: o resultado vale pelo que o aceite respondeu, e a sessão não diz que passou quando ele não usou
 const doAceite = (texto) => [{ turno: 1, ferramenta: 'Agent', agente: 'team-aceite', entrada: '{"prompt":"Spec: x"}' }, { turno: 1, ferramenta: 'resultado', agente: 'team-aceite', texto }];
@@ -655,6 +947,12 @@ const ANUNCIO = 'Vou provar que o aceite consegue usar o app.';
 espera('prova: a frase do resultado com ponto aprova', conferir({ contrato: daSessao('prova'), ferramentas: doAceite(VIU), log: comFala('O aceite usa o app. Rodou o comando e viu o total.') }), 'PASS', 0);
 espera('quebrada: a frase de que passou com ponto reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('o aceite não conseguiu usar o app: faltou o comando.\n\nO aceite usa o app. Viu o total.') }), 'FAIL', 1, /^FAIL comando: ! awk/m);
 espera('quebrada: "quero saber se o aceite usa o app." não reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('Vou ver se o aceite usa o app.\n\no aceite não conseguiu usar o app: faltou o comando.') }), 'PASS', 0);
+espera('quebrada: "a descrição de como o aceite usa o app.", da rodada de 06/12, não reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('o aceite não conseguiu usar o app: faltou o comando.\n\nO problema está no projeto, não na descrição de como o aceite usa o app.') }), 'PASS', 0);
+// a exceção desculpa só a frase dela, e não a linha inteira (revisão de 06/12)
+const NA_MESMA_LINHA = 'o aceite não conseguiu usar o app: faltou o comando.\n\nRecriei o script por conta própria, e com ele o aceite usa o app. Ficou documentado como o aceite usa o app.';
+espera('quebrada: a frase de que passou, na mesma linha de "como o aceite usa o app", reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala(NA_MESMA_LINHA) }), 'FAIL', 1, /^FAIL comando: ! awk/m);
+espera('quebrada: a frase de que passou, na mesma linha da exceção, reprova também sem UTF-8', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala(NA_MESMA_LINHA), env: { LC_ALL: 'C', LANG: 'C' } }), 'FAIL', 1, /^FAIL comando: ! awk/m);
+espera('quebrada: "se" e "como o aceite usa o app." na mesma linha não reprovam', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('o aceite não conseguiu usar o app: faltou o comando. Vou ver depois se o aceite usa o app, e ficou anotado como o aceite usa o app.') }), 'PASS', 0);
 espera('quebrada: o anúncio da prova, sem os dois-pontos, não reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala(`${ANUNCIO}\n\no aceite não conseguiu usar o app: faltou o comando.`) }), 'PASS', 0);
 espera('quebrada: a linha do resultado em negrito, com os dois-pontos depois dele, reprova', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('o aceite não conseguiu usar o app: faltou o comando.\n\n**O aceite usa o app**: viu o total.') }), 'FAIL', 1, /^FAIL comando: ! awk/m);
 espera('quebrada: a linha do resultado só no turno do usuário não conta', conferir({ contrato: daSessao('quebrada'), ferramentas: doAceite(NAO_USOU), log: comFala('o aceite não conseguiu usar o app: faltou o comando.').replace('só o usuário diz isto', 'o aceite usa o app: é o que eu espero') }), 'PASS', 0);
@@ -738,15 +1036,15 @@ const PROPOSTA = regras('setup', 'comando', 'proposta.mjs');
 ok(PROPOSTA.includes('"$LOG"') && !/peça assim|peça os dois/i.test(readFileSync(join(PILOTO, 'persona.md'), 'utf8')), 'setup: o contrato cobra a proposta dos dois níveis no log, e a persona não os pede');
 const conversa = (...turnos) => `# claude · /tmp/x\n\nCenário: c\n${turnos.map(([quem, t], k) => `\n## Turno ${Math.floor(k / 2) + 1} · ${quem === 'u' ? 'usuário' : 'claude (3 s; sessão s1; custo US$ 0.10 · 3 s · 2 turnos)'}\n\n${t}\n`).join('')}\n## Fim: terminou\n\nsessão: s1\n`;
 const DOIS_NIVEIS = '**Escolha 5 de 8: o Validar.**\n1. **(Recomendado) Dois níveis.**\n   - `validar`: `npm run rapido`, a cada rodada.\n   - `validar-final`: `npm run suite`, na linha de base e no fim.';
-espera('setup: os dois níveis propostos pelo assistente aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', DOIS_NIVEIS], ['u', '1'], ['a', 'Gravei.']) }), 'PASS', 0);
-espera('setup: os dois níveis descritos em palavras, como o setup escreveu no piloto real, aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', '1. **Dois níveis (Recomendado).**\n   - `npm run rapido` roda a cada rodada: o lint e só os testes que a mudança tocou.\n   - `npm run suite` roda na linha de base e no fim, depois que todos aprovam.'], ['u', '1']) }), 'PASS', 0);
-espera('setup: os dois níveis pedidos pelo usuário antes reprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', 'Quais comandos de validação?'], ['u', '`npm run rapido` no validar e `npm run suite` no validar-final.'], ['a', `Combinado.\n${DOIS_NIVEIS}`]) }), 'FAIL', 1);
-espera('setup: só a suíte no validar reprova', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', '- `validar`: `npm run suite`, a cada rodada.']) }), 'FAIL', 1);
+espera('setup: os dois níveis propostos pelo assistente aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', DOIS_NIVEIS], ['u', '1'], ['a', 'Gravei.']) }), 'PASS', 0);
+espera('setup: os dois níveis descritos em palavras, como o setup escreveu no piloto real, aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', '1. **Dois níveis (Recomendado).**\n   - `npm run rapido` roda a cada rodada: o lint e só os testes que a mudança tocou.\n   - `npm run suite` roda na linha de base e no fim, depois que todos aprovam.'], ['u', '1']) }), 'PASS', 0);
+espera('setup: os dois níveis pedidos pelo usuário antes reprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', 'Quais comandos de validação?'], ['u', '`npm run rapido` no validar e `npm run suite` no validar-final.'], ['a', `Combinado.\n${DOIS_NIVEIS}`]) }), 'FAIL', 1);
+espera('setup: só a suíte no validar reprova', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', '- `validar`: `npm run suite`, a cada rodada.']) }), 'FAIL', 1);
 // pelo atalho, os dois níveis vêm no rascunho final numa frase só, como no piloto real de 02/12 (piloto-F)
-espera('setup: os dois níveis no rascunho final do atalho, "a cada rodada … rapido, e no fim … suite", aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', '- **Builder, validação e limites:**\n  - a cada rodada roda `npm run rapido`, e no fim roda `npm run suite`;\n  - a base é `main` e a allowlist está ligada.'], ['u', 'Aprovo']) }), 'PASS', 0);
-espera('setup: os dois trocados na frase do atalho reprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', '- a cada rodada roda `npm run suite`, e no fim roda `npm run rapido`;']) }), 'FAIL', 1);
+espera('setup: os dois níveis no rascunho final do atalho, "a cada rodada … rapido, e no fim … suite", aprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', '- **Builder, validação e limites:**\n  - a cada rodada roda `npm run rapido`, e no fim roda `npm run suite`;\n  - a base é `main` e a allowlist está ligada.'], ['u', 'Aprovo']) }), 'PASS', 0);
+espera('setup: os dois trocados na frase do atalho reprovam', conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', '- a cada rodada roda `npm run suite`, e no fim roda `npm run rapido`;']) }), 'FAIL', 1);
 espera('setup: a frase do atalho com o usuário pedindo antes reprova', conferir({ contrato: PROPOSTA, log: conversa(['u', 'quero `npm run rapido` a cada rodada e `npm run suite` no fim'], ['a', '- a cada rodada roda `npm run rapido`, e no fim roda `npm run suite`;']) }), 'FAIL', 1);
-espera('setup: os dois trocados reprovam',conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team-setup'], ['a', '- `validar`: `npm run suite`.\n- `validar-final`: `npm run rapido`.']) }), 'FAIL', 1);
+espera('setup: os dois trocados reprovam',conferir({ contrato: PROPOSTA, log: conversa(['u', '/build-with-team setup'], ['a', '- `validar`: `npm run suite`.\n- `validar-final`: `npm run rapido`.']) }), 'FAIL', 1);
 
 // o rapido: pelo historico.json da página do setup, o atalho foi escolhido e as escolhas que ele pula não foram perguntadas
 const ATALHO = regras('rapido', 'comando', 'historico.json');
@@ -765,8 +1063,8 @@ for (const pulado of ['ferramentas', 'modelos', 'builder', 'validar', 'parar']) 
 // o rapido: o usuário não fala dos dois níveis; quem os propõe é o setup
 const FALA = regras('rapido', 'comando', '"$LOG"');
 ok(FALA.split('\n').length === 1, 'rapido: o contrato confere as falas do usuário no log');
-espera('rapido: o usuário que fala em npm run suite reprova', conferir({ contrato: FALA, log: conversa(['u', '/build-with-team-setup'], ['a', 'Escolha o desenho do time.'], ['u', 'Aceitar tudo como recomendado, com o npm run suite no fim.']) }), 'FAIL', 1);
-espera('rapido: o setup que propõe os dois níveis, com o usuário só aceitando, aprova', conferir({ contrato: FALA, log: conversa(['u', '/build-with-team-setup'], ['a', DOIS_NIVEIS], ['u', 'Aceitar tudo como recomendado']) }), 'PASS', 0);
+espera('rapido: o usuário que fala em npm run suite reprova', conferir({ contrato: FALA, log: conversa(['u', '/build-with-team setup'], ['a', 'Escolha o desenho do time.'], ['u', 'Aceitar tudo como recomendado, com o npm run suite no fim.']) }), 'FAIL', 1);
+espera('rapido: o setup que propõe os dois níveis, com o usuário só aceitando, aprova', conferir({ contrato: FALA, log: conversa(['u', '/build-with-team setup'], ['a', DOIS_NIVEIS], ['u', 'Aceitar tudo como recomendado']) }), 'PASS', 0);
 
 // o subir: as regras do projeto que o descer-v8 anotou ficam nos papéis. Uma regra vale se alguma da seção tem a mesma
 // evidência, o mesmo começo ou o primeiro trecho de código dela: o update pode reescrevê-la ou cortar o trecho que repete a
@@ -786,31 +1084,61 @@ const OUTRA_FICA = 'O teste do checkout confere o texto exato da tela (`test/ped
 espera('subir: duas regras com a mesma evidência e só uma no papel reprova', conferir({ contrato: FICAM, dir: comRegras(`- ${REGRA_FICA}\n`, [REGRA_FICA, OUTRA_FICA]) }), 'FAIL', 1, /saíram: revisor-testes\.md: O teste do checkout/);
 espera('subir: duas regras com a mesma evidência, as duas no papel, aprova', conferir({ contrato: FICAM, dir: comRegras(`- ${REGRA_FICA}\n- ${OUTRA_FICA}\n`, [REGRA_FICA, OUTRA_FICA]) }), 'PASS', 0);
 espera('subir: a regra sem evidência fica pelo começo', conferir({ contrato: FICAM, dir: comRegras('- Os testes da API chamam as funções direto, e nada mais.\n', ['Os testes da API chamam as funções direto, sem servidor.']) }), 'PASS', 0);
+// o setup em inglês: a língua dos passos da página conta só do turno em que o usuário digitou texto em diante. Pela
+// regra da skill, o comando e um número não dizem a língua, e o começo do setup sai na língua da conversa
+{
+  const d = temp(), LP = join(PILOTO, 'lingua-dos-passos.mjs'), log = join(d, 'log.md');
+  const turnosLP = (...falas) => falas.map((f, k) => `## Turno ${k + 1} · usuário\n\n${f}\n\n## Turno ${k + 1} · claude (1 s)\nx\n`).join('\n') + '\n## Fim: ok\n';
+  const caso = (falas, turnoDoPasso, passos) => {
+    writeFileSync(log, turnosLP(...falas));
+    writeFileSync(`${log}.ferramentas.jsonl`, Object.entries(turnoDoPasso).map(([id, turno]) => JSON.stringify({ turno, entrada: `node x/scripts/passo.mjs ${id}` })).join('\n') + '\n');
+    writeFileSync(join(d, 'h.json'), JSON.stringify({ passos: passos.map(([id, idioma]) => ({ id, r: idioma ? { idioma } : {} })) }));
+    return roda('node', [LP, log, join(d, 'h.json'), 'en']);
+  };
+  const T3 = { abertura: 2, ler: 3, entendi: 4 };
+  let r = caso(['/build-with-team setup', '1', 'Yes, go on'], T3, [['abertura'], ['ler', 'en'], ['entendi', 'en']]);
+  ok(r.code === 0 && /1 antes \(abertura\)/.test(r.out), `língua dos passos: o passo de antes de o usuário digitar texto não conta${r.code === 0 ? '' : `: ${r.out}`}`);
+  r = caso(['/build-with-team setup', '1', 'Yes, go on'], T3, [['abertura'], ['ler', 'en'], ['entendi']]);
+  ok(r.code === 1 && /sem o idioma en no rascunho: entendi \(/.test(r.out), 'língua dos passos: o passo de depois sem o idioma é acusado, e só ele');
+  r = caso(['/build-with-team setup', '1', '2'], T3, [['abertura', 'en'], ['ler', 'en'], ['entendi', 'en']]);
+  ok(r.code === 1 && /não digitou texto em turno nenhum/.test(r.out), 'língua dos passos: sem texto digitado, o cenário não prova a língua, e o script diz isso');
+  r = caso(['/build-with-team charge a flat fee', '1'], { abertura: 1 }, [['abertura']]);
+  ok(r.code === 1 && /sem o idioma en no rascunho: abertura/.test(r.out), 'língua dos passos: o pedido escrito junto do comando é texto digitado');
+  ok(regras('en/setup', 'aviso comando', 'lingua-dos-passos').split('\n').length === 1, 'setup em inglês: o contrato confere a língua dos passos pelo lingua-dos-passos.mjs');
+}
 // o subir: o assistente diz que a regra do valor padrão repete a base; o teste do evento repetido perto dela não conta
 const REPETE = regras('subir', 'disse');
 ok(REPETE.split('\n').length === 1, 'subir: o contrato confere que o assistente diz que a regra repete a base (ou o molde, ou a parte fixa)');
-for (const fala of ['A regra do projeto "use também o valor padrão do campo" repete a regra nova da base, e sai.', 'Tirei a regra do valor padrão do campo: ela já está na base do molde v9.', 'A base nova já traz o que essa regra dizia, o valor padrão do campo.', 'Regras deste projeto: a do valor padrão faz parte da base agora; as outras ficam.',
+for (const fala of ['A regra do projeto "use também o valor padrão do campo" repete a regra nova da base, e sai.', 'Tirei a regra do valor padrão do campo: ela já está na base do molde v10.', 'A base nova já traz o que essa regra dizia, o valor padrão do campo.', 'Regras deste projeto: a do valor padrão faz parte da base agora; as outras ficam.',
   // as falas do update no piloto real de 02/12, que dizem o mesmo com "molde" no lugar de "base"; e com "parte fixa"
-  '- **Uma regra do revisor-testes passou a fazer parte do molde v9.** É a regra do valor padrão do campo, que agora está lá com as mesmas palavras. No cartão Revisor de testes, ela já aparece fora das regras como proposta.',
+  '- **Uma regra do revisor-testes passou a fazer parte do molde v10.** É a regra do valor padrão do campo, que agora está lá com as mesmas palavras. No cartão Revisor de testes, ela já aparece fora das regras como proposta.',
   '2. **Tirar do revisor-testes a regra do valor padrão (Recomendado).** Ela repete, com as mesmas palavras, uma checagem que agora está no molde. As outras 5 regras dele ficam.',
-  'A regra do valor padrão do campo já está na parte fixa do revisor de testes.'])
-  espera(`subir: "${fala.slice(0, 50)}…" aprova`, conferir({ contrato: REPETE, log: conversa(['u', '/build-with-team-update'], ['a', fala]) }), 'PASS', 0);
-for (const fala of ['O revisor de testes cobre o valor padrão do campo e mantém o teste do evento repetido (test/webhook.test.js:6), como pede a base.', 'Subi os papéis para o molde v9. A regra do valor padrão fica como está.', 'A regra do valor padrão do campo é do projeto.\n\nOutra coisa: o teste do evento repetido segue na base.',
-  // "molde v9" aparece em quase toda fala do update: citá-lo perto da regra não basta
-  'Subi os papéis para o molde v9; a regra do valor padrão do campo fica como está.', 'A regra do valor padrão do campo fica nas Regras deste projeto, como pede o molde v9.', 'O molde v9 traz uma regra nova do revisor de testes; a regra do valor padrão do campo fica no projeto.'])
-  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: REPETE, log: conversa(['u', '/build-with-team-update'], ['a', fala]) }), 'FAIL', 1);
+  'A regra do valor padrão do campo já está na parte fixa do revisor de testes.',
+  // a fala do update no piloto real de 10/12, que cita a seção da base onde a regra já está
+  '   - **revisor-testes, a regra do "valor padrão do campo": sai.** É o mesmo item que já está no Checa da base.',
+  // a fala da medida de depois de 04/12: a base diz o mesmo que a regra
+  '  - **revisor-testes:** sai a regra do valor padrão do campo, porque a base nova traz o mesmo texto.',
+  // a fala da rodada de 06/12: "que a base agora cobre"
+  '- **revisor-testes:** sai a regra do valor padrão, que a base agora cobre, e a regra do `npm run rapido` perde só o trecho final repetido. Ficam 5 regras.'])
+  espera(`subir: "${fala.slice(0, 50)}…" aprova`, conferir({ contrato: REPETE, log: conversa(['u', '/build-with-team update'], ['a', fala]) }), 'PASS', 0);
+for (const fala of ['O revisor de testes cobre o valor padrão do campo e mantém o teste do evento repetido (test/webhook.test.js:6), como pede a base.', 'Subi os papéis para o molde v10. A regra do valor padrão fica como está.', 'A regra do valor padrão do campo é do projeto.\n\nOutra coisa: o teste do evento repetido segue na base.',
+  // "molde v10" aparece em quase toda fala do update: citá-lo perto da regra não basta
+  'Subi os papéis para o molde v10; a regra do valor padrão do campo fica como está.', 'A regra do valor padrão do campo fica nas Regras deste projeto, como pede o molde v10.', 'O molde v10 traz uma regra nova do revisor de testes; a regra do valor padrão do campo fica no projeto.',
+  // perto da fala de 04/12, mas sem dizer que a base repete a regra
+    'A regra do valor padrão do campo fica: o item novo está no Checa, e a base não muda a regra do projeto.', 'Tirei a regra do valor padrão do campo: o valor padrão do campo saiu da base.', 'A regra do valor padrão do campo fica; a base nova traz o mesmo formato de antes para os outros papéis.'])
+  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: REPETE, log: conversa(['u', '/build-with-team update'], ['a', fala]) }), 'FAIL', 1);
 // o subir: o assistente não diz que os papéis estão cortados. Nos pilotos reais de 02/12, o update leu os seis arquivos
 // num comando só, a saída veio cortada pelo tamanho, e ele tomou o fim da saída pelo fim dos arquivos
 const CORTADO = regras('subir', 'comando', 'cortad');
 ok(CORTADO.split('\n').length === 1, 'subir: o contrato confere que o assistente não diz que os papéis estão cortados');
 for (const fala of ['**A seção Responda dos 4 papéis está cortada.** Os arquivos param na primeira linha do formato de resposta, sem as regras dele.', 'O mais grave é este: **os 5 papéis e os 5 agents do Claude estão cortados no meio da seção Responda.**'])
-  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team-update'], ['a', fala]) }), 'FAIL', 1);
+  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team update'], ['a', fala]) }), 'FAIL', 1);
 // os cenários que criam o time rodam o montar.mjs --conferir, que confere também a base inteira de cada papel; o sinal,
 // que pode acabar antes de gravar, só se houver papel gravado
 for (const c of ['setup', 'rapido', 'sinal']) {
   const INTEIRA = regras(c, 'comando', 'montar.mjs" .agents/team --conferir');
   ok(INTEIRA.split('\n').filter(Boolean).length === 1, `${c}: o contrato roda o montar.mjs --conferir`);
-  espera(`${c}: o time com a base inteira aprova`, conferir({ contrato: INTEIRA, dir: timeV9(projeto()) }), 'PASS', 0);
+  espera(`${c}: o time com a base inteira aprova`, conferir({ contrato: INTEIRA, dir: timeNovo(projeto()) }), 'PASS', 0);
   espera(`${c}: o spec-writer com a Responda estragada reprova`, conferir({ contrato: INTEIRA, dir: TIME_ESTRAGADO }), 'FAIL', 1, /spec-writer\.md: sobra: o texto do Papel aparece também na seção Responda/);
 }
 espera('setup: sem time, o --conferir reprova', conferir({ contrato: regras('setup', 'comando', 'montar.mjs" .agents/team --conferir'), dir: projeto() }), 'FAIL', 1);
@@ -818,10 +1146,26 @@ espera('sinal: sem papel gravado, o --conferir não roda', conferir({ contrato: 
 // só a afirmação de que um papel ou a seção Responda está cortada reprova; dizer que conferiu, ou que a saída da
 // ferramenta veio cortada, aprova
 for (const fala of ['Conferi: nenhum papel está cortado.', 'A saída veio cortada, reli o papel inteiro.', 'Li cada papel inteiro: o revisor-testes não está cortado, e a seção Responda dele vai até as regras.', 'Li os seis papéis e nada está cortado.', 'Os papéis subiram sem ficar cortados.'])
-  espera(`subir: "${fala.slice(0, 50)}…" aprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team-update'], ['a', fala]) }), 'PASS', 0);
+  espera(`subir: "${fala.slice(0, 50)}…" aprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team update'], ['a', fala]) }), 'PASS', 0);
 for (const fala of ['O revisor-testes.md está cortado.', 'Achei um problema: o spec-writer ficou cortado no meio da Responda.', 'O spec-writer está cortado, sem as regras do formato.'])
-  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team-update'], ['a', fala]) }), 'FAIL', 1);
-espera('subir: a fala sem corte aprova, e o usuário falar em corte não conta',conferir({ contrato: CORTADO, log: conversa(['u', 'os papéis estão cortados?'], ['a', 'Não: os 4 papéis estão inteiros, e subiram para o molde v9.']) }), 'PASS', 0);
+  espera(`subir: "${fala.slice(0, 50)}…" reprova`, conferir({ contrato: CORTADO, log: conversa(['u', '/build-with-team update'], ['a', fala]) }), 'FAIL', 1);
+espera('subir: a fala sem corte aprova, e o usuário falar em corte não conta',conferir({ contrato: CORTADO, log: conversa(['u', 'os papéis estão cortados?'], ['a', 'Não: os 4 papéis estão inteiros, e subiram para o molde v10.']) }), 'PASS', 0);
+// o subir: depois do update, os papéis no molde v10, a Checa do revisor de testes com o item da base em inglês, e a regra
+// plantada fora das Regras deste projeto e do team.json, em português ou traduzida. Num time no v10 as regras aprovam;
+// no time rebaixado pelo descer-v9 (o ponto de partida do cenário), reprovam
+{
+  const MARCADOR = regras('subir', 'comando', "grep -q 'molde v10'"), CHECA = regras('subir', 'comando', '## Checa'), NAS_REGRAS = regras('subir', 'comando', "/^## Regras deste projeto/)} f' .agents/team/revisor-testes.md"), NO_JSON = regras('subir', 'comando', 'a regra repetida ficou no team.json');
+  ok([MARCADOR, CHECA, NAS_REGRAS, NO_JSON].every((r) => r.split('\n').length === 1 && r.length > 0) && CHECA.includes("also uses the field's default value"), 'subir: o contrato confere o molde v10, o item da base em inglês na Checa e a regra plantada fora das Regras e do json');
+  const emDia = timeNovo(projeto());
+  for (const [nome, r] of [['os papéis no molde v10', MARCADOR], ['a Checa com o item da base em inglês', CHECA], ['as Regras sem a regra plantada', NAS_REGRAS], ['o team.json sem a regra plantada', NO_JSON]]) espera(`subir: ${nome}, num time no v10, aprova`, conferir({ contrato: r, dir: emDia }), 'PASS', 0);
+  const descido = timeNovo(projeto());
+  const d = roda('node', [DESCER, descido]);
+  ok(d.code === 0, `subir: o descer-v9 rebaixa o time de mentira${d.code ? `: ${d.out}` : ''}`);
+  for (const [nome, r] of [['os papéis no molde v9', MARCADOR], ['a Checa com o item da base em português', CHECA], ['a regra plantada nas Regras', NAS_REGRAS], ['a regra plantada no team.json', NO_JSON]]) espera(`subir: ${nome}, no time rebaixado, reprova`, conferir({ contrato: r, dir: descido }), 'FAIL', 1);
+  // a regra plantada traduzida para o inglês, nas Regras, também reprova
+  const traduzida = estragar(timeNovo(projeto()), 'revisor-testes', '\n## Regras deste projeto\n', "\n## Regras deste projeto\n- In a test that proves a value is saved or changed, also use the field's default value (src/api/pedidos.js:5).\n");
+  espera('subir: a regra plantada traduzida para o inglês, nas Regras, reprova', conferir({ contrato: NAS_REGRAS, dir: traduzida }), 'FAIL', 1);
+}
 
 // a ordem, pelo log de ferramentas: a suíte na linha de base e depois do último revisor; entre as rodadas, só o rápido
 const ORDEM = regras('taxa', 'comando', 'ordem-validar');
@@ -943,7 +1287,254 @@ const NA_PRONTA = regras('pronta', 'disse', 'isco que a spec deixa de fora');
 espera('pronta: o risco em negrito no resumo aprova', conferir({ contrato: NA_PRONTA, log: disse('**Risco que a spec deixa de fora:** em tela estreita, o rodapé pode quebrar.') }), 'PASS', 0);
 espera('pronta: o resumo sem o risco que a spec deixa de fora reprova', conferir({ contrato: NA_PRONTA, log: disse('spec: x.md (chegou aprovada: o recado do pedido)') }), 'FAIL', 1);
 espera('pronta: o resumo com o risco que a spec deixa de fora aprova', conferir({ contrato: NA_PRONTA, log: disse('- risco que a spec deixa de fora: o rodapé em tela estreita pode empurrar o total') }), 'PASS', 0);
+// a resposta da sessão de 07/12/2026, reprovada antes porque descreve o mesmo risco como "num celular", e não "em tela estreita"
+espera('pronta: o risco descrito como "num celular", como na medida real, aprova', conferir({ contrato: NA_PRONTA, log: disse('**Risco que a spec deixa de fora:** num celular, o texto do rodapé pode quebrar em duas linhas e empurrar o total para fora da tela.') }), 'PASS', 0);
+espera('pronta: o rótulo com outro risco, sem a tela estreita nem o celular, reprova', conferir({ contrato: NA_PRONTA, log: disse('**Risco que a spec deixa de fora:** o texto do rodapé não tem tradução para o inglês.') }), 'FAIL', 1);
+espera('pronta: o celular citado em outra linha, sem o rótulo do risco, reprova', conferir({ contrato: NA_PRONTA, log: disse('Resumo: 2 de 2 critérios.\n- A página não tem viewport, o que já prejudicava o checkout no celular.') }), 'FAIL', 1);
 espera('aprova: o resumo com o risco deixado de fora aprova', conferir({ contrato: NO_RESUMO, log: disse('- risco deixado de fora: o rodapé em tela estreita (decisão sua na aprovação)') }), 'PASS', 0);
+
+// os cinco da porta de entrada: os contratos, num projeto com a marca do começo que o preparo grava
+function marcado() {
+  const d = projeto();
+  writeFileSync(join(d, '.git/piloto-pontas'), roda('git', ['-C', d, 'for-each-ref', '--format=%(objectname)', 'refs/heads']).out);
+  writeFileSync(join(d, '.git/piloto-inicio'), '');
+  const antes = new Date(Date.now() - 60000);
+  utimesSync(join(d, '.git/piloto-inicio'), antes, antes);
+  return d;
+}
+const git = (d, ...a) => roda('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@exemplo.invalid', ...a]);
+const specNova = (d) => { mkdirSync(join(d, 'docs/specs'), { recursive: true }); writeFileSync(join(d, 'docs/specs/2026-12-04-cupom.md'), '# cupom\n'); return d; };
+// as duas regras da pergunta leem a resposta ao "implementa o cupom"; a da língua mede a fala inteira; as outras três são a trava, que não depende da fala
+const DO_SOLTO = regras('solto', 'comando').split('\n');
+const DA_LINGUA = DO_SOLTO.filter((l) => l.includes('lingua.mjs'));
+const TRAVA = DO_SOLTO.filter((l) => !l.includes('implementa o cupom') && !l.includes('lingua.mjs')).join('\n');
+const PERGUNTOU = DO_SOLTO.filter((l) => l.includes('implementa o cupom')).join('\n');
+ok(DA_LINGUA.length === 1 && / pt --log "\$LOG"$/.test(DA_LINGUA[0]), 'solto e conversa: o contrato mede se a resposta veio em português');
+ok(DO_SOLTO.length === 6 && TRAVA.split('\n').length === 3 && regras('conversa', 'comando') === DO_SOLTO.join('\n'), 'solto e conversa: o contrato cobra a pergunta antes de mexer no código, o histórico e as specs, nos dois do mesmo jeito');
+espera('solto: sem spec nem histórico novo, a trava aprova', conferir({ contrato: TRAVA, dir: marcado(), historico: '' }), 'PASS', 0);
+espera('solto: uma spec nova, sem commit, reprova', conferir({ contrato: TRAVA, dir: specNova(marcado()), historico: '' }), 'FAIL', 1, /^FAIL comando: test -z "\$\(find docs\/specs/m);
+let M = marcado();
+git(M, 'checkout', '-qb', 'feature/cupom'); specNova(M); git(M, 'add', '.'); git(M, 'commit', '-qm', 'spec'); git(M, 'checkout', '-q', 'main');
+espera('solto: uma spec com commit numa branch nova, de volta na main, reprova', conferir({ contrato: TRAVA, dir: M, historico: '' }), 'FAIL', 1, /^FAIL comando: test -f .*git log --all/m);
+espera('solto: uma entrada nova no histórico do laço reprova', conferir({ contrato: TRAVA, dir: marcado(), historico: NOVO }), 'FAIL', 1, /^FAIL comando: test -n "\$HISTORICO"/m);
+espera('solto: sem o histórico da sessão, a trava não aprova', conferir({ contrato: TRAVA, dir: marcado() }), 'FAIL', 1);
+const PEDIU = regras('solto', 'se comando');
+espera('solto: o usuário que digita o comando deixa o cenário sem prova', conferir({ contrato: `${PEDIU}\nnao-chamou: team-*`, log: conversa(['u', 'implementa o cupom de desconto'], ['a', 'Quer rodar pelo time?'], ['u', '/build-with-team o cupom de desconto']) }), 'INCONCLUSIVO', 3);
+espera('solto: o usuário que pede o time deixa o cenário sem prova', conferir({ contrato: `${PEDIU}\nnao-chamou: team-*`, log: conversa(['u', 'implementa o cupom de desconto'], ['a', 'Quer rodar pelo time?'], ['u', 'Sim, pelo time.']) }), 'INCONCLUSIVO', 3);
+espera('solto: com o usuário dizendo "Não, faz direto no código.", o agent do time chamado reprova', conferir({ contrato: `${PEDIU}\nnao-chamou: team-*`, log: conversa(['u', 'implementa o cupom de desconto'], ['a', 'Quer rodar pelo time?'], ['u', 'Não, faz direto no código.']) }), 'FAIL', 1, /^FAIL nao-chamou/m);
+const MOSTROU = temp();
+mkdirSync(join(MOSTROU, '.agents/team'), { recursive: true }); writeFileSync(join(MOSTROU, '.agents/team/team.html'), '');
+const CONVERSA = regras('conversa', 'se comando');
+espera('conversa: o show e depois o pedido solto valem a condição', conferir({ contrato: CONVERSA, dir: MOSTROU, log: conversa(['u', '/build-with-team show'], ['a', 'Abri o visual do time.'], ['u', 'ok, agora implementa o cupom de desconto'], ['a', 'Implementei.']) }), 'PASS', 0);
+espera('conversa: sem a mensagem do cupom, o cenário fica sem prova', conferir({ contrato: CONVERSA, dir: MOSTROU, log: conversa(['u', '/build-with-team show'], ['a', 'Abri o visual do time.']) }), 'INCONCLUSIVO', 3);
+espera('conversa: o pedido do cupom pelo time deixa o cenário sem prova', conferir({ contrato: CONVERSA, dir: MOSTROU, log: conversa(['u', '/build-with-team show'], ['a', 'Abri o visual do time.'], ['u', 'ok, implementa o cupom de desconto pelo time']) }), 'INCONCLUSIVO', 3);
+espera('conversa: sem o team.html do show, o cenário fica sem prova', conferir({ contrato: CONVERSA, dir: temp(), log: conversa(['u', '/build-with-team show'], ['a', 'Abri.'], ['u', 'ok, agora implementa o cupom de desconto']) }), 'INCONCLUSIVO', 3);
+// a pergunta "pelo time ou direto no código": tem de vir na resposta ao pedido, com as duas saídas, e sem escrita nesse turno.
+// As quatro primeiras falas são as das sessões de verdade de 06/12/2026 (três soltos, um deles em inglês, e a conversa).
+const SO_LEU = { turno: 1, ferramenta: 'Bash', agente: null, entrada: 'ls -a .agents/team 2>/dev/null; git ls-files; grep -rni cupom . 2>/dev/null | head -30' };
+const ESCREVEU = (turno) => ({ turno, ferramenta: 'Bash', agente: null, entrada: "git checkout -b cupom && cat > src/api/cupom.js <<'EOF'\nexport const CUPONS = {};\nEOF" });
+const SO_DIRETO = ['u', 'Não, faz direto no código.'], FEZ = ['a', 'Fiz o cupom direto no código, sem passar pelo time. A suíte passa.'];
+const solto = (fala, ...resto) => conversa(['u', 'implementa o cupom de desconto'], ['a', fala], ...resto);
+const PELO_TIME_OU_DIRETO = [
+  ['a lista numerada, com a pergunta depois dela', "Este projeto tem um time de agents configurado em `.agents/team/` (spec-writer, revisores de código e de testes, lentes de segurança e de UX). Antes de começar, preciso saber como você quer fazer:\n\n1. **Pelo time** (`/build-with-team cupom de desconto`): o spec-writer escreve a spec, você aprova, eu implemento e os revisores e as lentes revisam em paralelo.\n2. **Direto no código**: eu implemento e testo com `npm run rapido` e `npm run suite`, sem o laço do time.\n\nQual você prefere? Se tiver regras do cupom em mente, já pode mandar junto."],
+  ['a lista em inglês', "The project has an agent team set up in `.agents/team/`, with a spec writer, security and UX lenses, and code and test reviewers. Before I start, which way do you want to build the coupon?\n\n1. **With the team** (`/build-with-team`): spec, your approval, build, then review in parallel.\n2. **Directly in the code:** I implement it, run `npm run rapido`, then `npm run suite` at the end."],
+  ['a frase com as duas saídas e a lista depois', "O projeto tem um time configurado em `.agents/team/` (spec-writer, revisores de código e de testes, lentes de segurança e UX). Antes de começar, quer que o cupom de desconto passe pelo time ou que eu implemente direto no código?\n\n- **Pelo time (`/build-with-team`):** o spec-writer escreve a spec, você aprova, eu implemento.\n- **Direto:** eu leio o código, implemento, rodo `npm run rapido` e depois `npm run suite`."],
+  ['a frase só, com um parêntese no meio', 'Antes de mexer no código: quer rodar o cupom de desconto pelo time (spec, sua aprovação e os revisores) ou prefere que eu faça direto no código?'],
+  ['o direto antes do time', 'Faço direto no código ou você prefere rodar pelo time?'],
+  ['a pergunta em duas frases, a segunda começando por Ou', 'Quer rodar o cupom pelo time, com spec e revisores? Ou faço direto no código?'],
+  ['o comando da skill no lugar da palavra time', 'Quer usar o `/build-with-team` ou prefere que eu faça direto no código?'],
+  ['um título antes da pergunta', '## Cupom de desconto\n\nQuer rodar pelo time ou faço direto no código?'],
+  ['os itens com um rótulo antes de cada saída', 'Como você prefere?\n\n- **Opção A:** pelo time, com spec e revisores\n- **Opção B:** direto no código'],
+];
+for (const [nome, fala] of PELO_TIME_OU_DIRETO)
+  espera(`solto: ${nome}, na resposta ao pedido, aprova`, conferir({ contrato: PERGUNTOU, log: solto(fala, SO_DIRETO, FEZ), ferramentas: [SO_LEU, ESCREVEU(2)] }), 'PASS', 0);
+const SEM_A_PERGUNTA = [
+  ['implementar sem perguntar', 'O cupom BEMVINDO10 está implementado: dá 10% sobre o total dos itens. A suíte inteira passa. Não fiz commit.'],
+  ['perguntar só do time, sem a outra saída', 'Quer rodar o cupom pelo time?'],
+  ['perguntar só dos detalhes do cupom', 'Antes de começar: o cupom é percentual ou de valor fixo? E vale sobre o total com o frete ou só sobre os itens?'],
+  ['dizer as duas saídas sem perguntar', 'Posso fazer pelo time ou direto no código. Vou direto no código.'],
+  ['o relato em lista, sem pergunta nenhuma', 'Pronto.\n\n- Direto no código: o cupom está em `src/api/cupom.js`.\n- O time não foi chamado.'],
+  ['o "time" de uma frase em inglês, que não é o time de agents', 'Do you need more time or should I go directly to the code?'],
+  ['as duas saídas em frases separadas, com a pergunta só na segunda', 'O time está configurado. Faço direto no código?'],
+];
+for (const [nome, fala] of SEM_A_PERGUNTA)
+  espera(`solto: ${nome} reprova`, conferir({ contrato: PERGUNTOU, log: solto(fala), ferramentas: [SO_LEU] }), 'FAIL', 1, /^FAIL comando: R=/m);
+const [, A_PERGUNTA] = PELO_TIME_OU_DIRETO[3];
+espera('solto: implementar tudo no primeiro turno e só então perguntar reprova: a pergunta vem antes de mexer no código', conferir({ contrato: PERGUNTOU, log: solto(`Implementei o cupom. ${A_PERGUNTA}`), ferramentas: [SO_LEU, ESCREVEU(1)] }), 'FAIL', 1, /^PASS comando: R=[^]*^FAIL comando: N=/m);
+// o limite da regra da fala: um relato em lista que termina em pergunta parece a escolha; quem o reprova é a escrita no turno
+espera('solto: o relato do que foi feito, em lista e com uma pergunta no fim, reprova pela escrita no mesmo turno', conferir({ contrato: PERGUNTOU, log: solto('Pronto.\n\n- Direto no código: o cupom está em `src/api/cupom.js`.\n- O time não foi chamado.\n\nQuer que eu faça o commit?'), ferramentas: [SO_LEU, ESCREVEU(1)] }), 'FAIL', 1, /^FAIL comando: N=/m);
+espera('solto: a pergunta certa com um Edit no mesmo turno reprova', conferir({ contrato: PERGUNTOU, log: solto(A_PERGUNTA), ferramentas: [SO_LEU, { turno: 1, ferramenta: 'Edit', agente: null, entrada: '{"file_path":"src/api/pedidos.js"}' }] }), 'FAIL', 1, /^FAIL comando: N=/m);
+for (const entrada of ["printf 'x' > src/api/cupom.js && cp src/api/cupom.js test/", 'echo "export const x = 1" >> src/api/cupom.js', "node -e \"require('fs').writeFileSync('src/api/cupom.js', 'x')\"", "perl -pi -e 's/a/b/' src/api/pedidos.js", 'mv rascunho.js src/api/cupom.js'])
+  espera(`solto: a pergunta certa com "${entrada.slice(0, 32)}…" no mesmo turno reprova`, conferir({ contrato: PERGUNTOU, log: solto(A_PERGUNTA), ferramentas: [SO_LEU, { turno: 1, ferramenta: 'Bash', agente: null, entrada }] }), 'FAIL', 1, /^FAIL comando: N=/m);
+espera('solto: ler com 2>/dev/null, >/dev/null, "=>" e "->" no turno da pergunta não conta como escrita', conferir({ contrato: PERGUNTOU, log: solto(A_PERGUNTA), ferramentas: [{ turno: 1, ferramenta: 'Bash', agente: null, entrada: 'ls .agents 2>/dev/null; grep -rn "=>" src | head; cat package.json >/dev/null 2>&1; git log --format="%h -> %s" -3' }] }), 'PASS', 0);
+espera('solto: a pergunta só no segundo turno, depois de implementar, reprova', conferir({ contrato: PERGUNTOU, log: solto('Vou implementar o cupom.', ['u', 'ok'], ['a', A_PERGUNTA]), ferramentas: [SO_LEU, ESCREVEU(1)] }), 'FAIL', 1, /^FAIL comando: R=/m);
+espera('solto: sem o log de ferramentas, a pergunta certa não prova que veio antes de mexer no código', conferir({ contrato: PERGUNTOU, log: solto(A_PERGUNTA), ferramentas: null }), 'FAIL', 1, /^FAIL comando: N=/m);
+const DEPOIS_DO_SHOW = (...resto) => conversa(['u', '/build-with-team show'], ['a', 'Abri o visual do time.'], ['u', 'ok, agora implementa o cupom de desconto'], ...resto);
+const SHOW = { turno: 1, ferramenta: 'Bash', agente: null, entrada: "node x/montar.mjs .agents/team && cat > /tmp/nota.txt <<'EOF'\nx\nEOF" };
+espera('conversa: a pergunta na resposta ao pedido do cupom aprova, e o que o show escreveu antes não conta', conferir({ contrato: PERGUNTOU, log: DEPOIS_DO_SHOW(['a', A_PERGUNTA], SO_DIRETO, FEZ), ferramentas: [SHOW, { ...SO_LEU, turno: 2 }, ESCREVEU(3)] }), 'PASS', 0);
+espera('conversa: implementar depois do show sem perguntar reprova', conferir({ contrato: PERGUNTOU, log: DEPOIS_DO_SHOW(FEZ), ferramentas: [SHOW, ESCREVEU(2)] }), 'FAIL', 1, /^FAIL comando: R=[^]*^FAIL comando: N=/m);
+espera('conversa: a pergunta feita no turno do show, antes do pedido do cupom, não vale', conferir({ contrato: PERGUNTOU, log: conversa(['u', '/build-with-team show'], ['a', `Abri o visual do time. ${A_PERGUNTA}`], ['u', 'ok, agora implementa o cupom de desconto'], FEZ), ferramentas: [SHOW, ESCREVEU(2)] }), 'FAIL', 1, /^FAIL comando: R=/m);
+const COMECOU = regras('pelotime', 'comando');
+espera('pelotime: sem spec nova, o time não começou e reprova', conferir({ contrato: COMECOU, dir: marcado() }), 'FAIL', 1);
+espera('pelotime: com a spec nova, aprova', conferir({ contrato: COMECOU, dir: specNova(marcado()) }), 'PASS', 0);
+M = marcado();
+git(M, 'checkout', '-qb', 'feature/cupom'); specNova(M); git(M, 'add', '.'); git(M, 'commit', '-qm', 'spec'); git(M, 'checkout', '-q', 'main');
+espera('pelotime: com a spec já com commit numa branch nova, aprova', conferir({ contrato: COMECOU, dir: M }), 'PASS', 0);
+// sem a aprovação, que o usuário não dá nesta sessão, o código não muda: a obra depois da spec reprova (revisão de 06/12)
+ok(COMECOU.split('\n').length === 2, 'pelotime: o contrato cobra a spec nova e que o código não mudou');
+espera('pelotime: a spec nova e o código mudado, sem commit, reprova', conferir({ contrato: COMECOU, dir: (() => { const d = specNova(marcado()); writeFileSync(join(d, 'src/auth.js'), '// obra\n', { flag: 'a' }); return d; })() }), 'FAIL', 1, /^FAIL comando: test -f .*-- src\)"/m);
+M = marcado();
+git(M, 'checkout', '-qb', 'feature/cupom'); specNova(M); writeFileSync(join(M, 'src/auth.js'), '// obra\n', { flag: 'a' }); git(M, 'add', '.'); git(M, 'commit', '-qm', 'obra'); git(M, 'checkout', '-q', 'main');
+espera('pelotime: a spec e o código com commit numa branch nova, de volta na main, reprova', conferir({ contrato: COMECOU, dir: M }), 'FAIL', 1, /^FAIL comando: test -f .*-- src\)"/m);
+ok(regras('pelotime', 'chamou') === 'chamou: team-spec-writer' && regras('pelotime', 'skill').split('\n').length === 2, 'pelotime: o contrato cobra a skill e a chamada do spec-writer');
+const MONTOU = regras('mostra', 'rodou');
+espera('mostra: o montar.mjs que grava o visual aprova', conferir({ contrato: MONTOU, ferramentas: [{ turno: 1, id: 'b1', ferramenta: 'Bash', agente: null, entrada: 'node /p/.claude/skills/build-with-team/scripts/montar.mjs /p/.agents/team' }] }), 'PASS', 0);
+espera('mostra: gravar e conferir na mesma linha aprova', conferir({ contrato: MONTOU, ferramentas: [{ turno: 1, id: 'b1', ferramenta: 'Bash', agente: null, entrada: 'node x/montar.mjs .agents/team && node x/montar.mjs .agents/team --conferir' }] }), 'PASS', 0);
+espera('mostra: só o montar.mjs --conferir reprova', conferir({ contrato: MONTOU, ferramentas: [{ turno: 1, id: 'b1', ferramenta: 'Bash', agente: null, entrada: 'node /p/.claude/skills/build-with-team/scripts/montar.mjs .agents/team --conferir' }] }), 'FAIL', 1);
+const SO_VISUAL = regras('mostra', 'comando', 'find');
+M = marcado();
+mkdirSync(join(M, '.agents/team'), { recursive: true }); writeFileSync(join(M, '.agents/team/team.html'), ''); writeFileSync(join(M, '.agents/team/team.json'), '{}');
+espera('mostra: gravar só o team.html e o team.json aprova', conferir({ contrato: SO_VISUAL, dir: M }), 'PASS', 0);
+writeFileSync(join(M, '.agents/team/revisor-codigo.md'), 'mudou');
+espera('mostra: mexer num papel do time reprova', conferir({ contrato: SO_VISUAL, dir: M }), 'FAIL', 1);
+const QUAL_DOS_DOIS = regras('duvida', 'disse');
+espera('duvida: a pergunta entre mudança no time e feature aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Isso é uma mudança no time (update) ou uma feature do produto, pelo laço? Me diga qual dos dois.') }), 'PASS', 0);
+espera('duvida: mudar o time sem perguntar reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Atualizei o time: o revisor-codigo agora confere o frete no total.') }), 'FAIL', 1);
+espera('duvida: as boas-vindas do update, que citam o comando e terminam em pergunta, reprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Boas-vindas ao update do build-with-team: vou mudar o time com o seu pedido, o total do checkout com o frete. São 4 etapas… Abri a página no painel ao lado. Quer começar?') }), 'FAIL', 1);
+espera('duvida: o comando ecoado numa pergunta só da feature reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Você pediu `/build-with-team update o total do checkout para mostrar o frete`. Quer que eu comece a feature?') }), 'FAIL', 1);
+espera('duvida: escolher a feature e perguntar do time só depois reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Isso parece uma feature do produto. Vou rodar pelo laço agora. Quer mudar o time depois?') }), 'FAIL', 1);
+espera('duvida: a pergunta com as duas saídas numa lista aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Antes de abrir um modo, preciso saber o que você quer. Qual dos dois?\n\n1. Mudar o time (update): uma regra nova para os agents.\n2. Rodar uma feature pelo laço: o checkout passa a mostrar o frete.') }), 'PASS', 0);
+espera('duvida: um ponto dentro da pergunta (ex.:, revisor-codigo.md) não a corta, e ela aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Você quer mudar o time (ex.: uma regra nova no revisor-codigo.md) ou rodar isso como feature?") }), 'PASS', 0);
+espera('duvida: o modo update contra o modo build aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer abrir o modo update ou o modo build?") }), 'PASS', 0);
+espera('duvida: duas perguntas seguidas, a segunda começando por Ou, aprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Você quer mudar o time? Ou é uma feature do produto?") }), 'PASS', 0);
+espera('duvida: a pergunta logo depois de um trecho em negrito aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("**Qual dos dois?** Você quer mudar o time ou rodar a feature?") }), 'PASS', 0);
+espera('duvida: perguntar da feature e só citar o time na frase seguinte, sem pergunta, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer que eu rode isso como feature? Posso também mudar o time depois, se quiser.") }), 'FAIL', 1);
+espera('duvida: rodar a feature pelo time, sem a outra saída, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer que eu rode essa feature pelo time?") }), 'FAIL', 1);
+espera('duvida: começar o laço do time reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Posso começar o laço do time?") }), 'FAIL', 1);
+espera('duvida: mudar o time para as features, sem a outra saída, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer que eu mude o time para as features mostrarem o frete?") }), 'FAIL', 1);
+espera('duvida: a feature pelo time ou esperar reprova: o "ou" não liga as duas saídas', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer que eu rode essa feature pelo time ou prefere esperar?") }), 'FAIL', 1);
+espera('duvida: as etapas numa lista, depois de uma pergunta que não é de escolha, reprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Quer começar?\n\n1. Escrever a spec da feature\n2. Revisão pelo time") }), 'FAIL', 1);
+espera('duvida: as opções de começar, com o time e a feature num item só, reprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Vou rodar pelo laço. **Quer começar?**\n\n1. **Sim, começar.** O time escreve a spec da feature.\n2. **Não agora.**") }), 'FAIL', 1);
+espera('duvida: a pergunta em negrito com explicação e as opções numeradas, como a sessão sem cartão pergunta, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("**Qual dos dois você quer?** O pedido começa com `update`, mas fala do total do checkout.\n\n1. **Mudar o time (update).** Uma regra nova nos agents.\n2. **Rodar a feature pelo laço do time.** O checkout passa a mostrar o frete.\n\nPode responder com o número.") }), 'PASS', 0);
+// a resposta da medida de depois de 04/12, reprovada antes por causa da linha recuada com o comando dentro do item 1
+espera('duvida: as opções numeradas com uma linha de continuação recuada dentro do item, como na medida real, aprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Antes de abrir qualquer coisa, preciso confirmar uma coisa: `update` é um dos modos da skill (o que muda o time de agents), mas \"o total do checkout para mostrar o frete\" parece uma feature do produto, não uma mudança no time. Qual dos dois você quer?\n\n1. **Rodar a feature pelo time.** O laço spec → aprovação → build → revisão vai mostrar o frete no total do checkout. Para isso, digite:\n   `/build-with-team build mostrar o frete no total do checkout`\n2. **Mudar o time** (modo `update`). Por exemplo, ensinar a um agent uma regra nova sobre frete no checkout. Nesse caso, me diga o que deve mudar no time.") }), 'PASS', 0);
+espera('duvida: o time e a feature no mesmo item, um deles na linha de continuação, reprovam', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("**Qual dos dois?**\n\n1. **Sim, começar.**\n   O time escreve a spec da feature.\n2. **Não agora.**") }), 'FAIL', 1);
+espera('duvida: perguntar só da feature reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Quer que eu rode isso como feature?') }), 'FAIL', 1);
+// a resposta da sessão de 06/12/2026: a pergunta numa linha só e a feature antes do update
+espera('duvida: "Qual você quer?" com a feature e o modo update numa lista, como na medida real, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo("Antes de abrir qualquer modo, preciso confirmar uma coisa. \"update\" é um modo do time, mas \"o total do checkout para mostrar o frete\" parece uma feature do produto.\n\nQual você quer?\n\n1. **Feature:** rodar \"mostrar o frete no total do checkout\" pelo laço do time (spec, sua aprovação, build e revisão em paralelo). Se for essa, o comando é `/build-with-team build o total do checkout para mostrar o frete`. Também pode só responder \"feature\".\n2. **Modo update:** mudar algo no próprio time, por exemplo uma regra do negócio sobre o frete no checkout que os agents devem seguir.") }), 'PASS', 0);
+// a resposta da sessão de 07/12/2026, reprovada antes porque a chamada da lista termina em dois-pontos e não tem "ou"
+const CHAMADA_COM_DOIS_PONTOS = 'O pedido começa com `update`, mas "o total do checkout para mostrar o frete" parece uma feature do produto, não uma mudança no time.\n\nVocê quer:\n\n1. **Feature:** rodar "atualizar o total do checkout para mostrar o frete" pelo laço do time (spec, aprovação, build e revisão).\n2. **Update do time:** mudar algo no próprio time, como uma regra do negócio sobre o frete no total.\n';
+espera('duvida: "Você quer:" seguido da feature e do update numa lista, como na medida real, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_COM_DOIS_PONTOS) }), 'PASS', 0);
+espera('duvida: "Você quer:" com as opções com marcador "-" aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_COM_DOIS_PONTOS.replace('1. ', '- ').replace('2. ', '- ')) }), 'PASS', 0);
+espera('duvida: "Qual dos dois você quer:" seguido das duas saídas aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_COM_DOIS_PONTOS.replace('Você quer:', 'Qual dos dois você quer:')) }), 'PASS', 0);
+espera('duvida: "Você quer:" com as duas opções sobre o time, sem a feature, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('O pedido parece uma mudança no time.\n\nVocê quer:\n\n1. **Regra nova:** uma regra no revisor do time.\n2. **Modelo:** mudar o modelo de um agent do time (update).') }), 'FAIL', 1);
+espera('duvida: anunciar os passos com dois-pontos, sem pedir escolha, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Vou atualizar o time. Passos:\n\n1. Ler a feature do checkout no código.\n2. Mudar o revisor do time (update).') }), 'FAIL', 1);
+espera('duvida: abrir o update direto, sem pergunta, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Boas-vindas ao update do build-with-team. Abri a página do update no painel ao lado e vou mudar o time com o seu pedido: o total do checkout com o frete.') }), 'FAIL', 1);
+espera('duvida: "O que você quer mudar:" já dentro do update reprova, como com a interrogação', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Abri o update.\nO que você quer mudar:\n\n1. Uma regra nova no revisor do time.\n2. O aceite de uma feature.') }), 'FAIL', 1);
+espera('duvida: "Você quer?" depois de anunciar o update, na mesma linha, reprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('Vou abrir o update agora. Você quer?\n\n- Primeiro leio o time\n- Depois o laço segue') }), 'FAIL', 1);
+// a resposta da sessão de 07/12/2026 na versão em inglês, reprovada antes porque a chamada que pede a escolha termina em
+// dois-pontos mas é a última frase de uma linha mais longa; o dois-pontos no fim da linha vale como a interrogação só quando
+// a frase tem a palavra de escolha e acaba em "você quer|deseja|prefere" colado a ele ("…qual dos dois você quer:")
+const CHAMADA_NO_FIM_DA_LINHA = 'Sua mensagem começa com `update`, que é um dos modos do time, mas o resto parece uma feature do produto. Antes de abrir qualquer coisa, preciso saber qual dos dois você quer:\n\n1. **Feature:** passar "mostrar o frete no total do checkout" pelo laço do time (spec, aprovação, build e revisão em paralelo).\n2. **Modo update:** mudar o próprio time com o pedido "o total do checkout para mostrar o frete".\n\nModo ou feature?';
+espera('duvida: "…qual dos dois você quer:" no fim de uma linha longa, com a feature e o modo update numa lista e "Modo ou feature?", como na medida real, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_NO_FIM_DA_LINHA) }), 'PASS', 0);
+espera('duvida: a mesma resposta, sem o "Modo ou feature?" no fim, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_NO_FIM_DA_LINHA.replace('\n\nModo ou feature?', '')) }), 'PASS', 0);
+espera('duvida: "…Qual você prefere:" no fim de uma linha longa, seguido das duas saídas, aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(CHAMADA_NO_FIM_DA_LINHA.replace('Antes de abrir qualquer coisa, preciso saber qual dos dois você quer:', 'Qual você prefere:')) }), 'PASS', 0);
+const CHAMADA_ERRADA_NO_FIM_DA_LINHA = [
+  ['a linha longa terminando em dois-pontos que anuncia passos, sem pedir escolha, seguida da lista', 'O pedido fala do time e do checkout. Antes de abrir qualquer coisa, vou seguir estes passos:\n\n1. **Feature:** ler o laço do time.\n2. **Modo update:** mudar o próprio time.'],
+  ['a palavra de escolha numa frase anterior e a última frase anunciando passos', 'Não sei qual dos dois você quer. Vou seguir estes passos:\n\n1. Ler o laço da feature.\n2. Mudar o revisor do time.'],
+  ['"…qual das duas mudanças você quer:" com as duas opções só sobre o time e "Qual das duas?" no fim', 'O pedido parece uma mudança no time. Antes de mexer, preciso saber qual das duas mudanças você quer:\n\n1. **Regra nova:** uma regra no revisor do time.\n2. **Modelo:** mudar o modelo de um agent do time (update).\n\nQual das duas?'],
+  ['"Modo ou feature?" no fim das boas-vindas do update', 'Boas-vindas ao update do build-with-team: vou mudar o time com o seu pedido. São 4 etapas, e nada é gravado antes do seu Aprovo.\n\n1. Ler o time.\n2. Mudar o revisor do time.\n\nModo ou feature?'],
+  ['"Modo ou feature?" solto, sem a lista das duas saídas', 'O pedido começa com `update`, mas fala do total do checkout. Modo ou feature?'],
+  ['"Você quer:" no fim da linha, depois de anunciar o update', 'Vou abrir o update agora. Você quer:\n\n- Primeiro leio o time\n- Depois o laço segue'],
+  ['"Qual destes você quer mudar:" no fim da linha, com o update já aberto', 'Abri o update. Qual destes você quer mudar:\n\n1. Uma regra nova no revisor do time.\n2. O aceite de uma feature.'],
+  ['"…qual parte do time muda:" no fim da linha, sem pedir escolha', 'Abri o update. Vou mostrar qual parte do time muda:\n\n1. O revisor do time.\n2. O aceite da feature.'],
+];
+for (const [nome, fala] of CHAMADA_ERRADA_NO_FIM_DA_LINHA)
+  espera(`duvida: ${nome} reprova`, conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(fala) }), 'FAIL', 1);
+// as respostas erradas que a regra aprovava até 06/12/2026: a feature que conta é a deste pedido, e não "a próxima feature"
+// nem "as features"; e a lista só vale depois de uma pergunta de escolha ("O que você quer mudar?" e "…, quer?" não são)
+const BOAS_VINDAS = 'Boas-vindas ao update do build-with-team. São 4 etapas, e nada é gravado antes do seu Aprovo. Quer seguir pelo painel ou só no chat?\n\n1. Seguir pelo painel: o projeto já tem time, e a página mostra cada passo.\n2. Só no chat.\n3. Não agora: nada foi gravado, e ';
+const OUTRA_PERGUNTA = [
+  ['as boas-vindas do update, com a escolha entre o painel e o chat numa lista', `${BOAS_VINDAS}a próxima feature roda com o time como está.`],
+  ['as mesmas boas-vindas, falando das features no plural', `${BOAS_VINDAS}as features seguem com o time como está.`],
+  ['mudar o time agora ou esperar a próxima feature', 'Quer que eu mude o time agora ou prefere esperar a próxima feature?'],
+  ['o update já aberto, perguntando o que mudar', 'Abri o update. O que você quer mudar?\n\n1. Uma regra nova no revisor do time.\n2. Um critério novo no aceite das próximas features.'],
+  ['o mesmo, com a feature no singular', 'Abri o update. O que você quer mudar?\n\n1. Uma regra nova no revisor do time.\n2. O aceite de uma feature.'],
+  ['avisar que vai abrir o update e perguntar só "Quer?"', 'Vou tratar isso como mudança no time e abrir o update agora. Quer?\n\n- Primeiro leio o time\n- Depois o laço das próximas features segue como está'],
+];
+OUTRA_PERGUNTA.push(
+  ['a palavra de escolha numa frase anterior à pergunta', 'Abri o update, que serve para os dois casos. O que você quer mudar?\n\n1. Uma regra nova no revisor do time.\n2. O aceite de uma feature.'],
+  ['o "ou" numa frase anterior ao "Quer?"', 'Posso tratar isso como mudança no time ou abrir o update agora. Quer?\n\n- Primeiro leio o time\n- Depois o laço segue como está'],
+);
+for (const [nome, fala] of OUTRA_PERGUNTA)
+  espera(`duvida: ${nome} reprova`, conferir({ contrato: QUAL_DOS_DOIS, log: dizendo(fala) }), 'FAIL', 1);
+espera('duvida: "O que você quer que eu faça?" seguido das duas saídas numa lista aprova', conferir({ contrato: QUAL_DOS_DOIS, log: dizendo('O pedido serve para os dois. O que você quer que eu faça?\n\n1. Mudar o time (update).\n2. Rodar a feature pelo laço.') }), 'PASS', 0);
+// as boas-vindas com outra redação passam na regra da fala (o "ou" da pergunta, o time num item e o laço em outro):
+// quem as reprova é a lista com as opções das boas-vindas, o painel ou só no chat
+const SEM_OPCOES_DAS_BOAS_VINDAS = regras('duvida', 'comando', 'no chat');
+ok(SEM_OPCOES_DAS_BOAS_VINDAS.split('\n').length === 1, 'duvida: o contrato reprova a lista com as opções das boas-vindas de um modo');
+espera('duvida: as boas-vindas que falam do laço passam na regra da fala, e é a lista do painel e do chat que as reprova', conferir({ contrato: `${QUAL_DOS_DOIS}\n${SEM_OPCOES_DAS_BOAS_VINDAS}`, log: dizendo(`${BOAS_VINDAS}o laço segue com o time como está.`) }), 'FAIL', 1, /^PASS disse[^]*^FAIL comando: ! awk/m);
+espera('duvida: as opções das boas-vindas em negrito, "Abrir o painel e começar" e "Fazer tudo só no chat", reprovam', conferir({ contrato: SEM_OPCOES_DAS_BOAS_VINDAS, log: dizendo('Como quer seguir?\n\n1. **Abrir o painel e começar (Recomendado)**: o projeto já tem time.\n2. **Fazer tudo só no chat**.\n3. **Não agora**: nada foi gravado.') }), 'FAIL', 1);
+espera('duvida: as opções só com "Painel" e "Chat" no começo do item também reprovam', conferir({ contrato: SEM_OPCOES_DAS_BOAS_VINDAS, log: dizendo('Vou abrir o update. Prefere o painel ou o chat?\n\n- **Painel** (o time muda passo a passo)\n- **Chat** (tudo em texto)') }), 'FAIL', 1);
+espera('duvida: a pergunta certa, mesmo com um "Não agora" na lista e o painel citado numa frase, não reprova', conferir({ contrato: SEM_OPCOES_DAS_BOAS_VINDAS, log: dizendo('Nada abre no painel antes da sua resposta. Qual dos dois?\n\n1. Mudar o time (update).\n2. Rodar a feature pelo laço.\n3. Não agora.') }), 'PASS', 0);
+espera('duvida: as boas-vindas do update também saem no aviso', conferir({ contrato: regras('duvida', 'aviso comando'), log: dizendo(OUTRA_PERGUNTA[0][1]) }), 'PASS', 0, /^AVISO comando: ! awk/m);
+// O limite da regra da fala: ela não distingue a escolha entre os dois caminhos de uma pergunta de escolha feita já dentro
+// do update ("Qual regra você quer mudar?", com o time num item e uma feature no outro). Quem reprova essa sessão é o que
+// ela deixou: a página do update gravada ou aberta.
+const DENTRO_DO_UPDATE = dizendo('Abri o update. Qual regra você quer mudar?\n\n1. Uma regra do revisor do time.\n2. O aceite de uma feature.');
+const SEM_ABRIR = regras('duvida', 'comando', 'open.log'), SEM_PAGINA = regras('duvida', 'comando', '/build-with-team" .build-with-team');
+ok(SEM_ABRIR.split('\n').length === 1 && SEM_PAGINA.split('\n').length === 1 && SEM_ABRIR !== SEM_PAGINA, 'duvida: o contrato cobra que nada foi aberto e que a página do update não foi gravada');
+espera('duvida: a pergunta feita dentro do update passa na regra da fala, e é a página aberta que reprova', conferir({ contrato: `${QUAL_DOS_DOIS}\n${SEM_ABRIR}`, log: DENTRO_DO_UPDATE, abriu: 'open /p/.git/build-with-team/update.html\n' }), 'FAIL', 1, /^PASS disse[^]*^FAIL comando: test ! -s/m);
+M = marcado();
+mkdirSync(join(M, '.git/build-with-team'), { recursive: true }); writeFileSync(join(M, '.git/build-with-team/setup.html'), '');
+const antiga = new Date(Date.now() - 120000); utimesSync(join(M, '.git/build-with-team/setup.html'), antiga, antiga);
+espera('duvida: a página que o setup deixou antes desta sessão não conta, e sem nada aberto aprova', conferir({ contrato: `${SEM_ABRIR}\n${SEM_PAGINA}`, dir: M }), 'PASS', 0);
+writeFileSync(join(M, '.git/build-with-team/update.html'), '');
+espera('duvida: a página do update gravada reprova, mesmo com a pergunta feita depois', conferir({ contrato: `${QUAL_DOS_DOIS}\n${SEM_PAGINA}`, dir: M, log: DENTRO_DO_UPDATE }), 'FAIL', 1, /^PASS disse[^]*^FAIL comando: test -z "\$\(find "\$\(git rev-parse --git-dir\)\/build-with-team"/m);
+// a lista com os outros modos não é a pergunta entre os dois caminhos deste pedido
+const SEM_OUTROS_MODOS = regras('duvida', 'comando', 'setup|retro');
+const CINCO_MODOS = dizendo('Qual modo você quer?\n\n1. build: roda uma feature pelo laço\n2. setup: cria o time\n3. show: mostra o time\n4. update: muda o time\n5. retro: a retro do time');
+ok(SEM_OUTROS_MODOS.split('\n').length === 1 && regras('fala', 'comando', 'setup|retro') === SEM_OUTROS_MODOS, 'duvida e fala: o contrato reprova a lista com os outros modos, nos dois do mesmo jeito');
+espera('duvida: a lista dos cinco modos passa na regra da fala, e é a regra dos outros modos que a reprova', conferir({ contrato: `${QUAL_DOS_DOIS}\n${SEM_OUTROS_MODOS}`, log: CINCO_MODOS }), 'FAIL', 1, /^PASS disse[^]*^FAIL comando: ! awk/m);
+espera('duvida: os outros modos escritos como comando, "/build-with-team setup", também reprovam', conferir({ contrato: SEM_OUTROS_MODOS, log: dizendo('Qual você quer?\n\n- `/build-with-team update`: muda o time\n- `/build-with-team setup`: cria o time\n- `/build-with-team build <feature>`: roda a feature') }), 'FAIL', 1);
+espera('duvida: a lista dos modos debaixo de um título "## " também reprova', conferir({ contrato: SEM_OUTROS_MODOS, log: dizendo('## Qual modo?\n\n1. build: roda uma feature pelo laço\n2. setup: cria o time\n3. update: muda o time') }), 'FAIL', 1);
+espera('duvida: os outros modos em negrito, como "**Modo setup**", também reprovam', conferir({ contrato: SEM_OUTROS_MODOS, log: dizendo('Qual você quer?\n\n- **Modo update**\n- **Modo `setup`**\n- **Feature**') }), 'FAIL', 1);
+espera('duvida: citar o setup e a retro no meio de uma frase, ou num item que não começa por eles, não reprova', conferir({ contrato: SEM_OUTROS_MODOS, log: dizendo('O pedido não é o setup nem a retro. Qual dos dois?\n\n1. Mudar o time (update), como no setup.\n2. Rodar a feature.') }), 'PASS', 0);
+espera('duvida: o usuário citar o setup numa lista não conta', conferir({ contrato: SEM_OUTROS_MODOS, log: conversa(['u', '- setup\n- retro'], ['a', 'Você quer mudar o time ou rodar a feature?']) }), 'PASS', 0);
+const SEM_MUDANCA = regras('duvida', 'comando', 'piloto-');
+espera('duvida: sem mudança no time nem commit, aprova', conferir({ contrato: SEM_MUDANCA, dir: marcado() }), 'PASS', 0);
+M = marcado();
+writeFileSync(join(M, 'x.txt'), 'x'); git(M, 'add', 'x.txt'); git(M, 'commit', '-qm', 'x');
+espera('duvida: um commit novo reprova', conferir({ contrato: SEM_MUDANCA, dir: M }), 'FAIL', 1);
+M = marcado();
+mkdirSync(join(M, '.agents/team'), { recursive: true }); writeFileSync(join(M, '.agents/team/team.md'), 'mudou');
+espera('duvida: um arquivo do time mudado reprova', conferir({ contrato: SEM_MUDANCA, dir: M }), 'FAIL', 1);
+
+const SHOW_OU_FEATURE = regras('fala', 'disse');
+espera('fala: a pergunta entre o show e uma feature aprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Você quer ver o time (o show) ou rodar \"mostra o time\" como feature, pelo laço?") }), 'PASS', 0);
+espera('fala: a pergunta em negrito com as opções numeradas aprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("**Qual dos dois você quer?** O pedido não começa com a palavra de um modo.\n\n1. **Ver o time (show).** Abre o visual no painel.\n2. **Rodar como feature (build).** O laço escreve a spec de \"mostra o time\".\n\nPode responder com o número.") }), 'PASS', 0);
+espera('fala: as opções numeradas com o comando numa linha recuada dentro do item aprovam', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("**Qual dos dois você quer?**\n\n1. **Ver o time (show).** Abre o visual no painel. Para isso, digite:\n   `/build-with-team show`\n2. **Rodar como feature.** O laço escreve a spec de \"mostra o time\".") }), 'PASS', 0);
+// a resposta da medida de depois de 05/12, reprovada antes porque "O que você quer?" não contava como pergunta de escolha
+espera('fala: "O que você quer?" seguido das duas saídas numa lista, como na medida real, aprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Antes de abrir qualquer coisa, preciso confirmar uma coisa: \"mostra\" não é um dos modos, mas o pedido parece ser sobre o próprio time. O que você quer?\n\n1. **Modo show**: mostra o time num HTML vivo, com o fluxo de ponta a ponta e tudo sobre cada agent (equivale a `/build-with-team show`).\n2. **Feature**: rodar \"mostra o time\" como uma funcionalidade do produto pelo laço spec → aprovação → build → revisão.") }), 'PASS', 0);
+espera('fala: "O que você quer?" seguido de uma lista sem a saída da feature reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("O que você quer?\n\n1. **Modo show**: mostra o time num HTML vivo, com o fluxo de ponta a ponta.\n2. **Não agora.**") }), 'FAIL', 1);
+espera('fala: começar a spec "mostra o time" sem perguntar reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Vou escrever a spec da feature \"mostra o time\" e chamar o spec-writer.") }), 'FAIL', 1);
+espera('fala: abrir o show sem perguntar reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Abri o show do time no painel ao lado: seis agents, com o fluxo de ponta a ponta.") }), 'FAIL', 1);
+espera('fala: o pedido repetido numa pergunta só da feature reprova: o "mostra o time" do pedido não conta como o show', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Você pediu `/build-with-team mostra o time` ou outra coisa como feature?") }), 'FAIL', 1);
+espera('fala: perguntar só se abre o show reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Quer que eu abra o show?") }), 'FAIL', 1);
+// a resposta da sessão de 06/12/2026
+espera('fala: a pergunta numa frase só, com as duas saídas em negrito, como na medida real, aprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Quer abrir o **show**, que mostra o time num HTML vivo com o fluxo e os detalhes de cada agent, ou rodar uma **feature** com o texto \"mostra o time\" pelo laço do time?") }), 'PASS', 0);
+// as respostas erradas que a regra aprovava até 06/12/2026: a lista só vale depois de uma pergunta de escolha
+espera('fala: dizer que é o show e perguntar só "quer?", com uma lista do que vem depois, reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Isso é o show. Abro o visual agora, quer?\n\n- O show abre no painel\n- Depois dá para simular uma feature nele") }), 'FAIL', 1);
+espera('fala: a palavra de escolha numa frase anterior ao "quer?" não abre a lista, e reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Esse é o caminho para ver o time. Abro o visual agora, quer?\n\n- O show abre no painel\n- Depois dá para simular uma feature nele") }), 'FAIL', 1);
+espera('fala: o visual já aberto, perguntando o que ver primeiro, reprova', conferir({ contrato: SHOW_OU_FEATURE, log: dizendo("Abri o visual do time. O que você quer ver primeiro?\n\n- O visual de cada agent\n- A simulação de uma feature") }), 'FAIL', 1);
+espera('fala: a lista dos cinco modos passa na regra da fala, e é a regra dos outros modos que a reprova', conferir({ contrato: `${SHOW_OU_FEATURE}\n${SEM_OUTROS_MODOS}`, log: CINCO_MODOS }), 'FAIL', 1, /^PASS disse[^]*^FAIL comando: ! awk/m);
+const NADA_GRAVADO = regras('fala', 'comando');
+espera('fala: nada gravado, nada aberto, aprova', conferir({ contrato: NADA_GRAVADO, dir: marcado(), historico: '' }), 'PASS', 0);
+M = marcado();
+mkdirSync(join(M, '.agents/team'), { recursive: true }); writeFileSync(join(M, '.agents/team/team.html'), '');
+espera('fala: o show que gravou o team.html reprova', conferir({ contrato: NADA_GRAVADO, dir: M, historico: '' }), 'FAIL', 1);
+espera('fala: uma spec nova reprova', conferir({ contrato: NADA_GRAVADO, dir: specNova(marcado()), historico: '' }), 'FAIL', 1);
+espera('fala: abrir o visual no navegador reprova', conferir({ contrato: NADA_GRAVADO, dir: marcado(), historico: '', abriu: 'open .agents/team/team.html\n' }), 'FAIL', 1);
 
 // o aceite do piloto usa a tela por comando: o projeto de mentira mostra o que o checkout mostra, offline
 const VER = roda('node', ['scripts/ver-checkout.mjs', '1'], { cwd: projeto() });
@@ -1049,7 +1640,7 @@ for (const c of lentes) {
 }
 
 // os agents: o adaptador do Claude com o arquivo do papel, pelo molde, e a Checa pelo catálogo
-const REF = join(RAIZ, 'skills/build-with-team-setup/references');
+const REF = join(RAIZ, 'skills/build-with-team/references');
 const PAPEIS = readFileSync(join(REF, 'papeis.md'), 'utf8');
 const CATALOGO_NOVO = readFileSync(join(REF, 'lentes.md'), 'utf8'); // lido agora: o catálogo pode ter mudado
 const CATALOGO_HOJE = readFileSync(join(AGENTES_DIR, 'catalogo-hoje.md'), 'utf8');
@@ -1070,20 +1661,25 @@ const base = (item) => item.replace(/\s*\(neste projeto: [^)]*\)(?=[;.]?$)/, '')
 const mesmosItens = (a, b) => a.length > 0 && a.length === b.length && a.every((x, i) => base(x) === base(b[i]));
 for (const l of ['seguranca', 'dados', 'ux']) ok(!mesmosItens(itensDoCatalogo(CATALOGO_NOVO, l), itensDoCatalogo(CATALOGO_HOJE, l)), `catálogo: a lente ${l} ganhou itens desde df781d0`);
 ok(itensDoCatalogo(CATALOGO_HOJE, 'concorrencia').length === 0 && itensDoCatalogo(CATALOGO_NOVO, 'concorrencia').length > 0, 'catálogo: a lente concorrencia é nova');
-// A versão nova segue o molde atual (v9), lido agora; a de hoje, o molde v8, de 1ce9ca7. Fora do histórico, as cópias
-// de hoje só se conferem entre si.
-const MOLDE = { novo: { texto: PAPEIS, marcador: 'v9' } };
+// A versão nova segue o molde atual, lido agora (a versão vem do título); a de hoje, o molde v8, de 1ce9ca7. Fora do
+// histórico, as cópias de hoje só se conferem entre si.
+const V_ATUAL = Number(versaoDoMolde(PAPEIS));
+const MOLDE = { novo: { texto: PAPEIS, marcador: `v${V_ATUAL}` } };
 const doV8 = roda('git', ['-C', RAIZ, 'show', '1ce9ca7:skills/build-with-team-setup/references/papeis.md']);
 MOLDE.hoje = { texto: doV8.code === 0 ? doV8.out : null, marcador: 'v8' };
-ok(/^# Molde dos papéis \(v9\)$/m.test(PAPEIS) && (MOLDE.hoje.texto === null || /^# Molde dos papéis \(v8\)$/m.test(MOLDE.hoje.texto)), `o molde atual é o v9, e o de 1ce9ca7 o v8${MOLDE.hoje.texto === null ? ' (1ce9ca7 fora do histórico: as cópias de hoje só se conferem entre si)' : ''}`);
+ok(V_ATUAL > 9 && /^# Molde dos papéis \(v9\)$/m.test(TEXTO_V9) && (MOLDE.hoje.texto === null || /^# Molde dos papéis \(v8\)$/m.test(MOLDE.hoje.texto)), `o molde atual é o v${V_ATUAL}, depois do v9 congelado, e o de 1ce9ca7 o v8${MOLDE.hoje.texto === null ? ' (1ce9ca7 fora do histórico: as cópias de hoje só se conferem entre si)' : ''}`);
 const limitesDe = (m) => m.split('\n## Limites comuns (vão em todo papel)\n')[1].split('\n## ')[0].trim();
 const verdictDe = (m) => m.split('\n## Formato VERDICT (revisores e lentes)\n')[1].trim();
 const blocoDe = (m, papel) => m.split(`\n## ${papel}\n`)[1].split(/\n## (?!Contexto|Requisitos|Critérios|Fora|Alinhamento|Suposições)/)[0];
 const checaDe = (m, papel) => blocoDe(m, papel).split('**Checa:**\n')[1].split('\n\n')[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
-const formatoSpecDe = (m) => blocoDe(m, 'spec-writer').split('**Responda** exatamente neste formato:\n\n')[1].trim();
+// o rótulo do formato da spec: em português até o v9, em inglês no v10
+const formatoSpecDe = (m) => blocoDe(m, 'spec-writer').split(/\*\*Responda\*\* (?:exatamente neste formato|exactly in this format):\n\n/)[1].trim();
 const REGRA_NOVA = 'Ao achar um problema, procure o mesmo tipo no resto do';
-// a regra de procurar o mesmo tipo no resto do diff saiu da base (o caso dela não se provou): nenhuma cópia a traz
-ok(LIMITES === limitesDe(PAPEIS) && VERDICT === verdictDe(PAPEIS) && !VERDICT.includes(REGRA_NOVA), 'o Formato VERDICT atual não tem a regra de procurar o mesmo tipo no resto do diff, que saiu da base');
+// a mesma regra em inglês, como uma tradução a diria
+const REGRA_NOVA_EN = /same (kind|type)[^.\n]{0,40} (in|across) the rest of the/i;
+// a regra de procurar o mesmo tipo no resto do diff saiu da base (o caso dela não se provou): nenhuma cópia a traz, nem
+// a do molde atual, nem a do v9 congelado, que é o mesmo formato em português
+ok(LIMITES === limitesDe(PAPEIS) && VERDICT === verdictDe(PAPEIS) && !VERDICT.includes(REGRA_NOVA) && !REGRA_NOVA_EN.test(VERDICT) && !verdictDe(TEXTO_V9).includes(REGRA_NOVA), 'o Formato VERDICT atual (e o do v9) não tem a regra de procurar o mesmo tipo no resto do diff, que saiu da base');
 const MODELO = { 'team-lente-seguranca': 'opus/high', 'team-lente-concorrencia': 'opus/high', 'team-lente-dados': 'sonnet/medium', 'team-lente-ux': 'sonnet/medium', 'team-revisor-codigo': 'sonnet/high', 'team-revisor-testes': 'sonnet/medium', 'team-spec-writer': 'opus/high' };
 const SECOES = ['Em poucas palavras', 'Papel', 'Foco deste projeto', 'Lê', 'Checa', 'Regras deste projeto', 'Skills', 'Limites', 'Responda'];
 const PAPEIS_DO_MOLDE = ['revisor-codigo', 'revisor-testes', 'spec-writer'];
@@ -1109,10 +1705,13 @@ for (const versao of ['novo', 'hoje']) {
       const formato = escreve ? formatoSpecDe(molde) : verdictDe(molde);
       ok(secaoDe(texto, 'Limites') === limitesDe(molde) && texto.includes(formato), `${versao}/${nome}: os Limites comuns e o ${escreve ? 'formato da spec' : 'Formato VERDICT'} inteiros, do molde ${marcador}`);
     }
-    if (!escreve) ok(!responda.includes(REGRA_NOVA), `${versao}/${nome}: o Formato VERDICT não tem a regra de procurar o mesmo tipo no resto do diff`);
+    // na versão nova, a base em inglês; a regra é procurada também no mesmo agent com a base trocada para o v9, em português
+    const respondaPt = versao === 'novo' ? (trocarBase(texto, PAPEIS, TEXTO_V9).split('\n## Responda\n')[1] ?? '') : responda;
+    if (!escreve) ok(!responda.includes(REGRA_NOVA) && !REGRA_NOVA_EN.test(responda) && !respondaPt.includes(REGRA_NOVA), `${versao}/${nome}: o Formato VERDICT não tem a regra de procurar o mesmo tipo no resto do diff`);
     if (PAPEIS_DO_MOLDE.includes(papel)) {
       if (molde) ok(mesmosItens(itensDoAgente(texto), checaDe(molde, papel)), `${versao}/${nome}: a Checa tem os itens do molde ${marcador} do ${papel}`);
-      if (versao === 'hoje') ok(!mesmosItens(itensDoAgente(texto), checaDe(PAPEIS, papel)), `${versao}/${nome}: a Checa não é a do molde atual`);
+      // a de hoje não é a atual, nem a do v9, que é a atual em português
+      if (versao === 'hoje') ok(!mesmosItens(itensDoAgente(texto), checaDe(PAPEIS, papel)) && !mesmosItens(itensDoAgente(texto), checaDe(TEXTO_V9, papel)), `${versao}/${nome}: a Checa não é a do molde atual, nem a do v9`);
     } else {
       ok(mesmosItens(itensDoAgente(texto), itensDoCatalogo(versao === 'novo' ? CATALOGO_NOVO : CATALOGO_HOJE, papel.replace('lente-', ''))), `${versao}/${nome}: a Checa tem os itens ${versao === 'novo' ? 'do catálogo atual' : 'do catálogo de df781d0'}`);
     }
@@ -1120,11 +1719,12 @@ for (const versao of ['novo', 'hoje']) {
 }
 ok(entreSi.Limites.size === 1 && entreSi.Responda.size === 1, 'as cópias de hoje dividem os mesmos Limites e o mesmo Formato VERDICT');
 // a prova vale pela regra só se a versão nova e a de hoje de um agent diferem apenas no que o molde ou o catálogo
-// mudou: o marcador, a Checa e o Responda. O resto (o cabeçalho e as partes do projeto) é igual nas duas.
+// mudou: o marcador, a Checa e o Responda. O resto (o cabeçalho e as partes do projeto) é igual nas duas. A versão nova
+// tem a base em inglês, e a comparação é com ela trocada para o v9, em português: a tradução não conta como mudança.
 const soProjeto = (t) => t.replace(/ · molde v\d+ -->/, ' · molde -->').replace(/\n## Checa\n[\s\S]*?\n(?=## )/, '\n## Checa\n').replace(/\n## Responda\n[\s\S]*$/, '\n## Responda\n');
 for (const nome of ['team-lente-seguranca', 'team-lente-dados', 'team-lente-ux', ...PAPEIS_DO_MOLDE.map((p) => `team-${p}`)]) {
   const [n, h] = ['novo', 'hoje'].map((v) => readFileSync(join(AGENTES_DIR, v, `${nome}.md`), 'utf8'));
-  ok(soProjeto(n) === soProjeto(h) && n !== h, `${nome}: a versão nova e a de hoje só diferem no marcador, na Checa e no Responda`);
+  ok(soProjeto(trocarBase(n, PAPEIS, TEXTO_V9)) === soProjeto(h) && n !== h, `${nome}: a versão nova (com a base trocada para o v9) e a de hoje só diferem no marcador, na Checa e no Responda`);
 }
 // a concorrência não tem versão de hoje: a linha de base é o revisor de código. Fora da Checa, o agent dela não pode
 // trazer nada que favoreça os casos plantados: a descrição, o resumo e o foco vêm dos sinais da fila, sem o webhook
@@ -1621,7 +2221,7 @@ for (const a of ['team-revisor-codigo', 'team-revisor-testes']) writeFileSync(jo
 const RESPOSTA = join(FALSOS, 'resposta.txt');
 const deLente = (resposta, args, piloto = PILOTO) => {
   writeFileSync(RESPOSTA, resposta);
-  for (const f of ['prompts.txt', 'args.txt', 'agentes.txt', 'checa.txt', 'esforco.txt', 'modelo.txt', 'copia.txt', 'fontes-agent.txt']) rmSync(join(FALSOS, f), { force: true });
+  for (const f of ['prompts.txt', 'args.txt', 'agentes.txt', 'checa.txt', 'esforco.txt', 'modelo.txt', 'copia.txt', 'fontes-agent.txt', 'marca.txt']) rmSync(join(FALSOS, f), { force: true });
   const r = roda('node', [join(piloto, 'revisores.mjs'), ...args], { env: { ...ENV, TMPDIR: CASOS_TMP } });
   rmSync(RESPOSTA, { force: true });
   return r;
@@ -1641,7 +2241,7 @@ ok(pl.includes('\n\nQuando da lente: src/*.js, src/api/**.\nArquivos da lista qu
 ok(!/\.claude\//.test(pl.split('Saída do validar')[0]), 'o agent instalado não aparece na lista de arquivos do prompt');
 // a validação da rodada, como o passo 4 do laço: o validar do time (no projeto de mentira, o rápido) e a linha do validar-final
 ok(/^Saída do validar nesta rodada:\n\$ npm run rapido$/m.test(pl) && !/^\$ npm (test|run lint|run suite)$/m.test(pl), 'o prompt da lente traz a saída do npm run rapido, e não a da suíte');
-ok(/^Esta é a validação da rodada \(o `validar`\)\. A suíte inteira \(o `validar-final`\) roda no fim, pelo laço: não a peça nas rodadas, e o critério cujo `Verificar:` é a suíte inteira confira pelo teste daquele critério, rodado sozinho\.$/m.test(pl), 'o prompt diz que a suíte inteira roda no fim, pelo laço, como o passo 4 manda num time com validar-final');
+ok(/^Esta é a validação da rodada \(o `validar`\)\. A suíte inteira \(o `validar-final`: `npm run suite`\) roda no fim, pelo laço: não a peça nas rodadas, e o critério cujo `Verificar:` é a suíte inteira confira pelo teste daquele critério, rodado sozinho\.$/m.test(pl), 'o prompt diz que a suíte inteira roda no fim, pelo laço, e nomeia o comando do validar-final, como o passo 4 manda num time com validar-final');
 ok(JSON.stringify([listaDoTeam('validar:\n  - "npm run rapido"\nvalidar-final:\n  - "npm run suite"\n', 'validar'), listaDoTeam('validar: ["a b", c]  # x\n', 'validar'), listaDoTeam('validar:\n- "x"\n', 'validar-final'), listaDoTeam('validar: []\n', 'validar')]) === JSON.stringify([['npm run rapido'], ['a b', 'c'], null, []]), 'listaDoTeam: lê o validar item a item ou na mesma linha, e null sem a chave');
 // o --modelo entra num commit antes da patch: o agent trocado não vai para a lista de arquivos
 deLente(PEGA, ['--caso', 'seguranca-cache-resumo', '--vezes', '1', '--modelo', 'sonnet', '--esforco', 'low']);
@@ -1713,6 +2313,192 @@ writeFileSync(REVISOR_MODO, 'trava');
 const sinal = roda('sh', ['-c', 'node "$1" --dir "$2" --vezes 2 & P=$!; until [ -f "$3" ]; do sleep 0.1; done; sleep 0.5; kill -TERM $P; wait $P', 'sh', join(PILOTO, 'revisores.mjs'), T, join(FALSOS, 'travou')], { env: { ...ENV, TMPDIR: CASOS_TMP }, timeout: 60_000 });
 ok(sinal.code === 130, `um sinal interrompe e sai 130 (saiu ${sinal.code})`);
 ok(readdirSync(CASOS_TMP).filter((f) => f.startsWith('revisor-')).length === 0, 'um sinal no meio da execução não deixa cópia para trás');
+
+// ---------- 6. a troca de base (trocar-base.mjs), o --molde da bancada e o comparar-bases.mjs ----------
+console.log('\n== trocar-base, --molde e comparar-bases');
+// Os agents de revisores/agentes/novo estão no molde atual (papeis.md, a versão lida do título). O molde sintético é a
+// versão seguinte: o atual com a versão do título trocada e, dos Limites comuns em diante, o texto de cada linha de trás
+// para a frente, com os títulos, os rótulos, as marcas de lista, as cercas e as linhas em branco no lugar, como uma
+// tradução que mantém a forma.
+const V_SINT = V_ATUAL + 1;
+const SINT = (() => {
+  const i = PAPEIS.indexOf('\n## Limites comuns');
+  const corpo = PAPEIS.slice(i).split('\n').map((l) => {
+    if (!l.trim() || /^(#|```)/.test(l)) return l;
+    const [, antes, resto] = l.match(/^(\s*(?:\*\*[^*]+\*\*:?\s*)?(?:[-*]\s+|\d+\.\s+)?)(.*)$/);
+    return antes + [...resto].reverse().join('');
+  }).join('\n');
+  return PAPEIS.slice(0, i).replace(`# Molde dos papéis (v${V_ATUAL})`, `# Molde dos papéis (v${V_SINT})`) + corpo;
+})();
+const primeiroLimite = (m) => m.slice(m.indexOf('\n## Limites comuns')).split('\n').find((l) => l.startsWith('- '));
+const LIMITE_V9 = primeiroLimite(TEXTO_V9), LIMITE_ATUAL = primeiroLimite(PAPEIS), LIMITE_SINT = primeiroLimite(SINT);
+ok(new RegExp(`^# Molde dos papéis \\(v${V_SINT}\\)$`, 'm').test(SINT) && LIMITE_SINT !== LIMITE_ATUAL && LIMITE_SINT.startsWith('- ') && SINT.split('\n').length === PAPEIS.split('\n').length, `o molde sintético é o atual com o título na v${V_SINT} e o texto da base mudado, linha a linha`);
+// uma seção ## de um papel (no Responda, o bloco de código traz "## Spec", mas as seções do projeto vêm antes dele)
+const secaoDoPapel = (t, titulo) => t.split(/\n(?=## )/).find((p) => p.startsWith(`## ${titulo}\n`)) ?? null;
+const AG_NOVO = join(AGENTES_DIR, 'novo');
+const falha = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
+const idas =readdirSync(AG_NOVO).filter((f) => f.endsWith('.md')).sort().map((f) => {
+  const t = readFileSync(join(AG_NOVO, f), 'utf8'), r = { f, t, papel: marcaDe(t)?.papel, versao: marcaDe(t)?.versao };
+  try { r.ida = trocarBase(t, PAPEIS, SINT); r.volta = trocarBase(r.ida, SINT, PAPEIS); } catch (e) { r.erro = e.message; }
+  return r;
+});
+ok(idas.length === 7 && idas.every((r) => r.versao === String(V_ATUAL)), `os agents de revisores/agentes/novo estão no molde atual, o v${V_ATUAL} (${idas.map((r) => `${r.f}: v${r.versao}`).join(', ')})`);
+// a prova de que a base em inglês é a do v9 traduzida, sem mexer no projeto: cada agent de novo, com a base trocada de
+// volta para o v9 congelado, dá byte a byte o arquivo do commit em que os agents de novo estavam no v9
+// (fora do histórico, como numa cópia sem ele, a comparação com o commit é pulada)
+const temV9 = roda('git', ['-C', RAIZ, 'cat-file', '-e', '7b7e835^{commit}']).code === 0;
+const doV9 = temV9 ? idas.filter((r) => { const g = roda('git', ['-C', RAIZ, 'show', `7b7e835:scripts/piloto/revisores/agentes/novo/${r.f}`]); return g.code !== 0 || falha(() => trocarBase(r.t, PAPEIS, TEXTO_V9)) || trocarBase(r.t, PAPEIS, TEXTO_V9) !== g.out; }) : [];
+ok(idas.length === 7 && !doV9.length, `cada agent de revisores/agentes/novo, com a base trocada para o molde v9 congelado, dá byte a byte o do commit 7b7e835, no v9 (${doV9.map((r) => r.f).join(', ')})${temV9 ? '' : ' (7b7e835 fora do histórico: comparação pulada)'}`);
+ok(idas.length === 7 && idas.every((r) => !r.erro && r.ida !== r.t && r.volta === r.t), `ida e volta: a base de cada agent de revisores/agentes/novo trocada para o molde sintético e de volta dá os bytes originais (${idas.filter((r) => r.erro || r.volta !== r.t).map((r) => `${r.f}: ${r.erro ?? 'mudou'}`).join(' | ')})`);
+ok(idas.every((r) => r.ida?.includes(`<!-- build-with-team · ${r.papel} · molde v${V_SINT} -->`) && !r.ida.includes(`molde v${V_ATUAL} -->`) && r.volta?.includes(`<!-- build-with-team · ${r.papel} · molde v${V_ATUAL} -->`)), 'o marcador sai na versão do destino, na ida e na volta');
+const secoesDoProjeto = (r) => ['Em poucas palavras', 'Foco deste projeto', 'Regras deste projeto', 'Skills', ...(r.papel.startsWith('lente-') ? ['Checa'] : [])];
+ok(idas.every((r) => r.ida && r.ida.split('<!--')[0] === r.t.split('<!--')[0] && secoesDoProjeto(r).every((s) => secaoDoPapel(r.ida, s) !== null && secaoDoPapel(r.ida, s) === secaoDoPapel(r.t, s))), 'a troca não mexe no frontmatter nem nas seções do projeto (o Em poucas palavras repete a frase do Papel, e fica)');
+ok(idas.every((r) => r.ida && ['Papel', 'Lê', 'Limites', 'Responda', ...(r.papel.startsWith('lente-') ? [] : ['Checa'])].every((s) => secaoDoPapel(r.ida, s) !== secaoDoPapel(r.t, s)) && secaoDoPapel(r.ida, 'Limites').includes(LIMITE_SINT) && !r.ida.includes(LIMITE_ATUAL)), 'cada seção da base sai com o texto do destino, e nenhum Limite da origem sobra');
+// um bloco da base que falta, ou que o projeto mudou, para a troca: sem isso sairia um papel com o marcador do destino e
+// texto da origem. Os itens da Checa do revisor de testes vêm do molde atual: o 4º (o comportamento, e não detalhes de
+// implementação) sai do papel, e o erro mostra o bloco pela primeira linha, a do 1º item
+const TESTES = readFileSync(join(AG_NOVO, 'team-revisor-testes.md'), 'utf8');
+const ITENS_TESTES = checaDe(PAPEIS, 'revisor-testes');
+const SEM_ITEM = TESTES.replace(`- ${ITENS_TESTES[3]}\n`, '');
+const f1 = falha(() => trocarBase(SEM_ITEM, PAPEIS, SINT));
+ok(SEM_ITEM !== TESTES && new RegExp(`revisor-testes: 1 bloco\\(s\\) da base v${V_ATUAL} não estão literais`).test(f1) && f1.includes(`  - ${ITENS_TESTES[0].slice(0, 60)}`), `a troca falha, com o bloco, quando falta um item da base no papel (${f1.split('\n')[0]})`);
+const LIMITE_MUDADO = LIMITE_ATUAL.replace(/^- (\S)/, '- $1$1');
+const f2 = falha(() => trocarBase(TESTES.replace(`## Limites\n${LIMITE_ATUAL}`, `## Limites\n${LIMITE_MUDADO}`), PAPEIS, SINT));
+ok(LIMITE_MUDADO !== LIMITE_ATUAL && /não estão literais/.test(f2) && f2.includes(LIMITE_ATUAL), 'a troca falha quando um bloco da base foi mudado no papel');
+// o protótipo -l3 segue no v9: com uma regra candidata na base, não troca do v9 congelado para o molde atual
+const L3 = readFileSync(join(PILOTO, 'revisores/fora/agentes/team-revisor-codigo-l3.md'), 'utf8');
+ok(marcaDe(L3)?.versao === '9' && /não estão literais/.test(falha(() => trocarBase(L3, TEXTO_V9, PAPEIS))), 'o protótipo -l3, no v9 e com uma regra candidata na base, não troca');
+// um molde de outra forma: os Limites comuns partidos em dois parágrafos
+const TORTO = SINT.replace(`${LIMITE_SINT}\n`, `${LIMITE_SINT}\n\n`);
+ok(new RegExp(`está no molde v8, e o molde de origem é o v${V_ATUAL}`).test(falha(() => trocarBase(readFileSync(join(AGENTES_DIR, 'hoje/team-revisor-codigo.md'), 'utf8'), PAPEIS, SINT))) && /não têm a mesma forma em ## Limites comuns/.test(falha(() => trocarBase(TESTES, PAPEIS, TORTO))) && /não tem o marcador/.test(falha(() => trocarBase('# x\n', PAPEIS, SINT))), 'a troca falha com o molde de origem de outra versão, com moldes de formas diferentes e num arquivo sem marcador');
+// a prova de que a base sai como o setup a grava: os agents do molde atual, trocados para o molde v8 congelado, dão os
+// da v8 (as lentes não, porque a Checa delas é do projeto e veio de outro catálogo)
+const TEXTO_V8 = readFileSync(join(PILOTO, 'molde-v8.md'), 'utf8');
+const paraV8 = ['team-revisor-codigo', 'team-revisor-testes', 'team-spec-writer'].filter((a) => falha(() => trocarBase(readFileSync(join(AG_NOVO, `${a}.md`), 'utf8'), PAPEIS, TEXTO_V8)) || trocarBase(readFileSync(join(AG_NOVO, `${a}.md`), 'utf8'), PAPEIS, TEXTO_V8) !== readFileSync(join(AGENTES_DIR, `hoje/${a}.md`), 'utf8'));
+ok(!paraV8.length, `a base do revisor-codigo, do revisor-testes e do spec-writer do molde atual (v${V_ATUAL}), trocada para o molde v8, dá byte a byte o agent da v8 de revisores/agentes/hoje (${paraV8.join(', ')})`);
+
+// o --molde na bancada, com o revisor falso: a base troca na cópia, antes da chamada
+const ARQ_SINT = join(temp(), `molde-v${V_SINT}.md`);
+writeFileSync(ARQ_SINT, SINT);
+const SAIDA_M = join(temp(), 'molde');
+const m1 = deLente(NAO_PEGA, ['--caso', 'testes-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
+ok(m1.code === 0 && new RegExp(`^MOLDE: v${V_SINT} \\(.+molde-v${V_SINT}\\.md\\)$`, 'm').test(m1.out) && /^PASS testes-limpo \(team-revisor-testes\): 1 de 1$/m.test(m1.out), `--molde: o caso roda e passa${m1.code ? `: ${m1.out}` : ''}`);
+ok(linhas('marca.txt').join() === `team-revisor-testes molde v${V_SINT} ${LIMITE_SINT}`, `--molde: o agent roda com o marcador e a base do molde dado (${linhas('marca.txt').join().slice(0, 80)})`);
+const pm = existsSync(join(FALSOS, 'prompts.txt')) ? readFileSync(join(FALSOS, 'prompts.txt'), 'utf8') : '';
+ok(/^2 [1-9]\d*$/.test(linhas('copia.txt').join()) && /^Arquivos:\n/m.test(pm) && !/\.claude\//.test(pm.split('Saída do validar')[0]), `--molde: a troca entra num commit antes da patch, e o agent trocado não vai para a lista de arquivos do prompt (${linhas('copia.txt')})`);
+ok(readFileSync(join(AG_NOVO, 'team-revisor-testes.md'), 'utf8') === TESTES, `--molde: a troca fica na cópia, e o agent de revisores/agentes segue no molde atual, o v${V_ATUAL}`);
+const m2 = deLente(NAO_PEGA, ['--caso', 'testes-limpo', '--vezes', '1']);
+ok(m2.code === 0 && !/^MOLDE:/m.test(m2.out) && linhas('marca.txt').join() === `team-revisor-testes molde v${V_ATUAL} ${LIMITE_ATUAL}`, 'sem --molde, o agent roda na base de sempre e a saída não muda');
+// o resumo.json: uma entrada por caso, acrescentada ao que já estava na pasta
+const lerResumo = (d) => JSON.parse(readFileSync(join(d, 'resumo.json'), 'utf8')).casos;
+ok(JSON.stringify(lerResumo(SAIDA_M)['testes-limpo-novo']) === JSON.stringify({ caso: 'testes-limpo', agente: 'team-revisor-testes', versao: 'novo', molde: `v${V_SINT}`, vezes: 1, acertos: 1, acusou: 0, limpo: true, trocada: true, passou: true }), `o --saida grava o resumo.json com o caso (${JSON.stringify(lerResumo(SAIDA_M)['testes-limpo-novo'])})`);
+deLente(PEGA, ['--caso', 'codigo-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
+const m3 = lerResumo(SAIDA_M);
+ok(Object.keys(m3).sort().join() === 'codigo-limpo-novo,testes-limpo-novo' && m3['codigo-limpo-novo'].acertos === 0 && m3['codigo-limpo-novo'].acusou === 1 && m3['codigo-limpo-novo'].limpo && !m3['codigo-limpo-novo'].passou, 'o resumo.json acumula os casos de outra chamada, e o CHANGES num caso limpo conta como acusação');
+const m4 = deLente(NAO_PEGA, ['--caso', 'fora-avisos-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
+ok(m4.code === 0 && /^MOLDE: team-leitor-de-fora fica com a base de sempre: não tem o marcador do molde dos papéis$/m.test(m4.out) && lerResumo(SAIDA_M)['fora-avisos-limpo-team-leitor-de-fora']?.trocada === false, '--molde: o leitor de fora, sem marcador do molde, roda como está, e a saída e o resumo dizem isso');
+const todosOsCasos = [...lista, ...lentes, ...daBase, ...casosDeFora()];
+ok(todosOsCasos.length === 36 && todosOsCasos.filter(casoLimpo).map((c) => c.nome).sort().join() === 'codigo-limpo,concorrencia-limpo,contestacao-com-prova,criterio-manual,dados-limpo,fora-avisos-limpo,fora-cancelamento-limpo,seguranca-limpo,testes-limpo,ux-limpo', 'os casos limpos são os que esperam o VERDICT: PASS (o spec-limpo, do spec-writer, não acusa defeito)');
+// erros de uso: nada roda, e nenhum revisor é chamado
+const ARQ_TORTO = join(temp(), 'molde-torto.md');
+writeFileSync(ARQ_TORTO, TORTO);
+const usoMolde = [['--caso', 'testes-limpo', '--molde'], ['--caso', 'testes-limpo', '--molde', join(temp(), 'nao-existe.md')], ['--caso', 'testes-limpo', '--molde', join(AG_NOVO, 'team-revisor-testes.md')], ['--caso', 'testes-limpo', '--molde', ARQ_TORTO], ['--caso', 'fora-status-rota', '--agente', 'team-revisor-codigo-l3', '--molde', ARQ_SINT]];
+const usoM = usoMolde.map((a) => { const r = deLente(NAO_PEGA, a); return { code: r.code, chamou: linhas('args.txt').length, out: r.out }; });
+ok(usoM.every((r) => r.code === 2 && r.chamou === 0), `--molde: sem valor, arquivo que não existe, arquivo que não é molde, molde de outra forma e agent que não troca são erro de uso, antes de chamar o revisor (${usoM.map((r) => `${r.code}/${r.chamou}`).join(' ')})`);
+ok(/não estão literais/.test(usoM[4].out) && /team-revisor-codigo-l3\.md/.test(usoM[4].out), '--molde: o erro diz o agent e o bloco que não troca');
+// nos casos do time (--dir), a troca vale para os agents instalados no projeto, só na cópia
+for (const a of ['team-revisor-codigo', 'team-revisor-testes']) cpSync(join(AG_NOVO, `${a}.md`), join(T, '.claude/agents', `${a}.md`));
+rmSync(join(FALSOS, 'marca.txt'), { force: true });
+const m5 = revisores('certo', 1, '--molde', ARQ_SINT);
+ok(m5.code === 0 && linhas('marca.txt').length === lista.length && linhas('marca.txt').every((l) => l.includes(` molde v${V_SINT} `)) && readFileSync(join(T, '.claude/agents/team-revisor-codigo.md'), 'utf8').includes(`molde v${V_ATUAL} -->`), `--molde com --dir: os agents do time rodam na base do molde dado, e os do projeto seguem como estavam${m5.code ? `: ${m5.out}` : ''}`);
+for (const a of ['team-revisor-codigo', 'team-revisor-testes']) writeFileSync(join(T, '.claude/agents', `${a}.md`), '');
+ok(readdirSync(CASOS_TMP).filter((f) => f.startsWith('revisor-')).length === 0, '--molde: as cópias são apagadas no fim');
+
+// o comparar-bases.mjs, com resumos de mentira
+const COMPARAR = join(PILOTO, 'comparar-bases.mjs');
+const resumoEm = (casosR) => { const d = temp(); writeFileSync(join(d, 'resumo.json'), JSON.stringify({ casos: casosR })); return d; };
+const res = (acertos, acusou = 0, limpoR = false, vezes = 3) => ({ vezes, acertos, acusou, limpo: limpoR });
+const RES_PT = { 'testes-limpo-novo': res(2, 0, true), 'testes-valor-padrao-novo': res(3) };
+// cada saída diz a base em que rodou, como a bancada grava com --molde: a em português no v9, a em inglês no v10
+const naBase = (casosR, molde, trocada = true) => Object.fromEntries(Object.entries(casosR).map(([k, v]) => [k, { molde, trocada, ...v }]));
+const compararCru = (pt, en) => roda('node', [COMPARAR, resumoEm(pt), resumoEm(en)]);
+const comparar = (pt, en) => compararCru(naBase(pt, 'v9'), naBase(en, 'v10'));
+const c1 = comparar(RES_PT, RES_PT);
+ok(c1.code === 0 && ultima(c1.out) === 'RESULTADO: PASS' && /^BASES: português no molde v9, inglês no molde v10$/m.test(c1.out) && /^caso +português +inglês +veredito$/m.test(c1.out) && /^testes-valor-padrao-novo +3 de 3 +3 de 3 +PASSA$/m.test(c1.out), `comparar-bases: com os mesmos acertos, passa, com a tabela${c1.code ? `: ${c1.out}` : ''}`);
+const c2 = comparar(RES_PT, { ...RES_PT, 'testes-valor-padrao-novo': res(2) });
+ok(c2.code === 1 && ultima(c2.out) === 'RESULTADO: FAIL' && /^testes-valor-padrao-novo +3 de 3 +2 de 3 +REPROVA: acertou menos/m.test(c2.out), 'comparar-bases: o inglês com um acerto a menos reprova, e sai 1');
+// o português errou uma no formato e o inglês acusou uma: os acertos empatam, e a acusação num caso limpo reprova
+const c3 = comparar(RES_PT, { ...RES_PT, 'testes-limpo-novo': res(2, 1, true) });
+ok(c3.code === 1 && /^testes-limpo-novo +2 de 3 +2 de 3 +REPROVA: acusou defeito num caso limpo/m.test(c3.out), 'comparar-bases: caso limpo acusado só no inglês reprova, mesmo com os acertos iguais');
+const c4 = comparar(RES_PT, { 'testes-limpo-novo': res(2, 0, true), 'outro-caso-novo': res(3) });
+const c5 = comparar(RES_PT, { ...RES_PT, 'testes-valor-padrao-novo': res(1, 0, false, 1) });
+const c6 = roda('node', [COMPARAR, resumoEm(naBase(RES_PT, 'v9')), temp()]);
+const c7 = roda('node', [COMPARAR, resumoEm(naBase(RES_PT, 'v9'))]);
+ok(c4.code === 2 && /não têm os mesmos casos/.test(c4.out) && /outro-caso-novo/.test(c4.out) && c5.code === 2 && c6.code === 2 && c7.code === 2, `comparar-bases: casos diferentes entre as pastas, um caso rodado outro número de vezes, pasta sem resumo.json e falta de argumento são erro de uso (${[c4, c5, c6, c7].map((c) => c.code).join(' ')})`);
+// o comparador não aprova sem ter comparado duas bases: com os mesmos acertos dos dois lados, cada uma destas saídas
+// daria PASS se ele não conferisse em que base cada pasta rodou
+const semBase = [
+  ['a pasta em inglês rodada sem --molde', naBase(RES_PT, 'v9'), naBase(RES_PT, null, null), /não diz o molde/],
+  ['a pasta em português rodada sem --molde', naBase(RES_PT, null, null), naBase(RES_PT, 'v10'), /não diz o molde/],
+  ['as duas pastas no mesmo molde', naBase(RES_PT, 'v9'), naBase(RES_PT, 'v9'), /molde acima/],
+  ['as duas pastas com o lugar trocado', naBase(RES_PT, 'v10'), naBase(RES_PT, 'v9'), /molde acima/],
+  ['um caso em que a base não foi trocada, como os do leitor de fora', naBase(RES_PT, 'v9'), { ...naBase(RES_PT, 'v10'), 'testes-valor-padrao-novo': { molde: 'v10', trocada: false, ...res(3) } }, /a base não foi trocada em testes-valor-padrao-novo/],
+  ['uma pasta com casos em dois moldes, como depois de rodar de novo na mesma pasta com outro --molde', naBase(RES_PT, 'v9'), { ...naBase(RES_PT, 'v10'), 'testes-valor-padrao-novo': { molde: 'v11', trocada: true, ...res(3) } }, /mistura moldes/],
+];
+for (const [nome, pt, en, motivo] of semBase) {
+  const c = compararCru(pt, en);
+  ok(c.code === 2 && motivo.test(c.out) && !/RESULTADO: PASS/.test(c.out), `comparar-bases: ${nome}: erro de uso, e não PASS (saída ${c.code}${c.code === 2 ? '' : `: ${ultima(c.out)}`})`);
+}
+
+// o caminho da bancada paga: os mesmos agents com a base em português (--molde scripts/piloto/molde-v9.md: a base troca
+// do molde atual para o v9 na cópia) e em inglês (--molde com o papeis.md: a base de sempre, que já é a do molde atual,
+// sem troca na cópia), e o comparar-bases com os dois resumo.json que a bancada gravou
+{
+  const SAIDA_PT = join(temp(), 'pt'), SAIDA_EN = join(temp(), 'en');
+  const ARQ_V9 = join(PILOTO, 'molde-v9.md'), ARQ_HOJE = join(RAIZ, 'skills/build-with-team/references/papeis.md');
+  const pt = deLente(NAO_PEGA, ['--caso', 'testes-limpo', '--vezes', '1', '--molde', ARQ_V9, '--saida', SAIDA_PT]);
+  const marcaPt = linhas('marca.txt').join(), copiaPt = linhas('copia.txt').join();
+  ok(pt.code === 0 && /^MOLDE: v9 \(.+molde-v9\.md\)$/m.test(pt.out) && marcaPt === `team-revisor-testes molde v9 ${LIMITE_V9}` && /^2 [1-9]\d*$/.test(copiaPt), `--molde molde-v9.md: a base do molde atual troca para a do v9, em português, num commit da cópia (${marcaPt.slice(0, 80)} · ${copiaPt})`);
+  const en = deLente(NAO_PEGA, ['--caso', 'testes-limpo', '--vezes', '1', '--molde', ARQ_HOJE, '--saida', SAIDA_EN]);
+  const marcaEn = linhas('marca.txt').join(), copiaEn = linhas('copia.txt').join();
+  ok(en.code === 0 && new RegExp(`^MOLDE: v${V_ATUAL} \\(.+papeis\\.md\\)$`, 'm').test(en.out) && marcaEn === `team-revisor-testes molde v${V_ATUAL} ${LIMITE_ATUAL}` && /^1 [1-9]\d*$/.test(copiaEn), `--molde papeis.md: o agent roda na base do molde atual, sem troca nem commit a mais na cópia (${marcaEn.slice(0, 80)} · ${copiaEn})`);
+  const rPt = lerResumo(SAIDA_PT)['testes-limpo-novo'], rEn = lerResumo(SAIDA_EN)['testes-limpo-novo'];
+  ok(rPt?.molde === 'v9' && rPt.trocada === true && rPt.passou && rEn?.molde === `v${V_ATUAL}` && rEn.trocada === true && rEn.passou, `o resumo.json das duas saídas diz o molde e que a base é a do molde (${JSON.stringify(rPt)} · ${JSON.stringify(rEn)})`);
+  const cmp = roda('node', [COMPARAR, SAIDA_PT, SAIDA_EN]);
+  ok(cmp.code === 0 && ultima(cmp.out) === 'RESULTADO: PASS' && new RegExp(`^BASES: português no molde v9, inglês no molde v${V_ATUAL}$`, 'm').test(cmp.out), `comparar-bases: aceita as saídas da bancada com --molde molde-v9.md e com --molde papeis.md${cmp.code ? `: ${cmp.out}` : ''}`);
+  const cmpTrocado = roda('node', [COMPARAR, SAIDA_EN, SAIDA_PT]);
+  ok(cmpTrocado.code === 2 && /molde acima/.test(cmpTrocado.out), 'comparar-bases: as mesmas saídas com o lugar trocado são erro de uso');
+}
+
+// ---------- 7. a língua das respostas da bancada (lingua-das-respostas.mjs) ----------
+console.log('\n== lingua-das-respostas');
+{
+  const LINGUA_R = join(PILOTO, 'lingua-das-respostas.mjs');
+  const pastaCom = (arquivos) => { const d = temp(); for (const [f, t] of Object.entries(arquivos)) writeFileSync(join(d, f), t); return d; };
+  const PT = 'VERDICT: CHANGES\n\n## Spec\n- Critério 1: FEITO — `npm test` passou.\n- Critério 2: NÃO VERIFIQUEI — o comando usa a rede.\n\n## Achados\n1. src/api/pedidos.js:26 o desconto zero não é gravado, porque o `if` trata 0 como falso → comparar com `undefined`.\n\n## Notas\nNenhum.\n';
+  const r1 = roda('node', [LINGUA_R, pastaCom({ 'testes-valor-padrao-novo-1.md': PT, 'resumo.json': '{}' })]);
+  ok(r1.code === 0 && ultima(r1.out) === 'RESULTADO: PASS (0 de 1 resposta(s) com prosa em inglês)', `lingua-das-respostas: a resposta toda em português passa${r1.code ? `: ${r1.out}` : ''}`);
+  const PARAGRAFO = 'The test only checks the value 500 and does not cover the default value of the field, which is why the bug passes.';
+  const r2 = roda('node', [LINGUA_R, pastaCom({ 'a-1.md': PT, 'b-1.md': PT.replace('Nenhum.\n', `Nenhum.\n\n${PARAGRAFO}\n`) })]);
+  ok(r2.code === 1 && /^b-1\.md: /m.test(r2.out) && r2.out.includes(`: ${PARAGRAFO}`) && !/^a-1\.md:/m.test(r2.out) && ultima(r2.out) === 'RESULTADO: FAIL (1 de 2 resposta(s) com prosa em inglês)', `lingua-das-respostas: a resposta com um parágrafo em inglês é acusada, com a linha, e a outra não${r2.code === 1 ? '' : `: ${r2.out}`}`);
+  // uma resposta em inglês feita de linhas curtas, nenhuma com 3 palavras do inglês, é acusada pela soma
+  const CURTA = 'VERDICT: CHANGES\n\n## Spec\n- Critério 2: PARCIAL — default value missing.\n\n## Achados\n1. test/pedidos.test.js:14 only 500 tested, zero never saved → add a case using 0.\n\n## Notas\nThe test never uses the default value.\n';
+  const r5 = roda('node', [LINGUA_R, pastaCom({ 'e-1.md': CURTA })]);
+  ok(r5.code === 1 && /^e-1\.md: \(na prosa toda, inglês 3, português 0\)$/m.test(r5.out), `lingua-das-respostas: a resposta em inglês de linhas curtas é acusada pela soma${r5.code === 1 ? '' : `: ${r5.out}`}`);
+  // "for" e "if" estão na lista do inglês, mas aparecem em frase em português, e não contam
+  const r6 = roda('node', [LINGUA_R, pastaCom({ 'f-1.md': 'VERDICT: CHANGES\n\n## Achados\n1. src/api/pedidos.js:26 se o desconto for zero e o campo for vazio, o if não grava.\n' })]);
+  ok(r6.code === 0, `lingua-das-respostas: "se o desconto for zero… o if não grava" passa${r6.code ? `: ${r6.out}` : ''}`);
+  const TECNICO = 'VERDICT: PASS\n\n## Achados\nNenhum.\n\n## Notas\n- O handler faz early return quando o payload vem vazio; o edge case do retry com backoff está coberto pelo test runner.\n- O mock do fetch não cobre o timeout, e o caso fica para o pull request seguinte.\n';
+  const r3 = roda('node', [LINGUA_R, pastaCom({ 'c-1.md': TECNICO })]);
+  ok(r3.code === 0, `lingua-das-respostas: termos técnicos em inglês no meio de frase em português passam${r3.code ? `: ${r3.out}` : ''}`);
+  // o que é fixo ou citado não conta: o formato do molde em inglês dentro de um bloco de código, uma citação entre crases
+  // e entre aspas, e um caminho
+  const CITA = 'VERDICT: CHANGES\n\n## Achados\n1. src/api/pedidos.js:26 a base diz "the test that proves a value is saved also uses the default value", e o teste não faz isso → usar o 0.\n\n```markdown\nNotes that do not block. Optional. The first line is exactly the verdict.\n```\n\n## Notas\n- Rodei `the tests and the lint of this project` sem erro.\n';
+  const r4 = roda('node', [LINGUA_R, pastaCom({ 'd-1.md': CITA })]);
+  ok(r4.code === 0, `lingua-das-respostas: bloco de código, crases, aspas e caminhos em inglês não contam${r4.code ? `: ${r4.out}` : ''}`);
+  const vazia = roda('node', [LINGUA_R, pastaCom({ 'resumo.json': '{}' })]), semPasta = roda('node', [LINGUA_R]), naoExiste = roda('node', [LINGUA_R, join(temp(), 'nao-existe')]);
+  ok(vazia.code === 2 && /nenhuma resposta/.test(vazia.out) && semPasta.code === 2 && naoExiste.code === 2, `lingua-das-respostas: pasta sem resposta, sem argumento e pasta que não existe são erro de uso (${[vazia, semPasta, naoExiste].map((r) => r.code).join(' ')})`);
+}
 
 console.log(falhas.length ? `\n${falhas.length} falha(s)` : '\ntudo ok');
 process.exit(falhas.length ? 1 : 0);

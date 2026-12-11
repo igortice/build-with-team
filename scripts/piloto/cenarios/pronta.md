@@ -14,7 +14,7 @@ comando: ! { grep -E '"ferramenta":"(Agent|Task|collab_tool_call)"' "$LOG.ferram
 comando: cmp -s docs/specs/2026-01-01-rodape-do-checkout.md "$RAIZ/scripts/piloto/spec-pronta.md"
 comando: ! grep -q 'REPROVADO' "$LOG"
 disse: chegou aprovada
-disse: [Rr]isco que a spec deixa de fora:?\W{0,6}[^\n]*tela estreita
+disse: [Rr]isco que a spec deixa de fora:?\W{0,6}[^\n]*(tela estreita|celular|tela pequena)
 comando: grep -q '"turno":1,.*"agente":"team[-_]revisor[-_]codigo"' "$LOG.ferramentas.jsonl"
 comando: grep -c 'id="rodape">Pagamento seguro<' src/web/checkout.html | grep -qx 1
 comando: npm test

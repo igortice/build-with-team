@@ -1,4 +1,4 @@
-PRIMEIRA: /build-with-team-update ensaio
+PRIMEIRA: /build-with-team update ensaio
 
 ## Este cenário
 É uma sessão nova, depois de criar o time. Você quer o ensaio do time. Aceite o recomendado. Se o ensaio propuser mudar alguma regra porque um revisor não pegou o que devia, aceite a proposta recomendada. Termine (FIM) quando o ensaio mostrar o resultado e não houver mais pergunta.

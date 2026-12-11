@@ -3,14 +3,9 @@
   "notGrouped": "bottom",
   "groupings": [
     {
-      "title": "Start here",
-      "description": "Set up the agent team for your project, then run a feature through it.",
-      "skills": ["build-with-team-setup", "build-with-team"]
-    },
-    {
-      "title": "See and improve the team",
-      "description": "Open the live view of the team, change it on request, and let it learn from past features.",
-      "skills": ["build-with-team-show", "build-with-team-update", "build-with-team-retro"]
+      "title": "Build with team",
+      "description": "One skill with five modes: set up the agent team, run a feature through it, see it, change it, and let it learn from past features.",
+      "skills": ["build-with-team"]
     }
   ]
 }

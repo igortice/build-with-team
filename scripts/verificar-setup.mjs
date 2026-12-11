@@ -3,13 +3,13 @@
 // Roda um setup inteiro e os casos de borda, e abre a última página no Chrome headless, via CDP.
 // Uso: node scripts/verificar-setup.mjs. CHROME=<caminho> troca o executável (padrão: o Google Chrome do macOS).
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const PASSO = fileURLToPath(new URL('../skills/build-with-team-setup/scripts/passo.mjs', import.meta.url));
+const PASSO = fileURLToPath(new URL('../skills/build-with-team/scripts/passo.mjs', import.meta.url));
 const falhas = [];
 const temporarias = [];
 process.on('exit', () => { for (const t of temporarias) try { rmSync(t, { recursive: true, force: true }); } catch {} });
@@ -17,13 +17,26 @@ process.on('exit', () => { for (const t of temporarias) try { rmSync(t, { recurs
 const showDe = (pg) => { const m = pg.match(/id="show-dados">([^<]+)</); return m ? JSON.parse(gunzipSync(Buffer.from(m[1], 'base64')).toString()).viewer : ''; };
 const ok = (cond, msg) => { console.log((cond ? 'OK   ' : 'FALHA') + ' ' + msg); if (!cond) falhas.push(msg); };
 
-// publicada, uma skill pode ser instalada sozinha: cada uma confere uma irmã que existe e manda instalar o conjunto
-for (const s of ['build-with-team', 'build-with-team-setup', 'build-with-team-update', 'build-with-team-retro', 'build-with-team-show']) {
-  const pasta = fileURLToPath(new URL(`../skills/${s}/`, import.meta.url));
-  const linha = readFileSync(join(pasta, 'SKILL.md'), 'utf8').match(/\*\*Instalação completa:\*\*[^\n]*falta instalar o conjunto[^\n]*README[^\n]*/)?.[0] || '';
-  const irmas = [...linha.matchAll(/`(\.\.\/build-with-team[^`]*\/SKILL\.md)`/g)].map((x) => x[1]);
-  ok(irmas.length === 4 && new Set(irmas).size === 4 && irmas.every((i) => existsSync(join(pasta, i))), `${s}: confere as quatro skills irmãs, que existem, e manda instalar o conjunto pelo README`);
+// a porta de entrada: uma skill só, com os cinco modos ligados pela tabela do SKILL.md
+const SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
+const SKILL = join(SKILLS, 'build-with-team');
+const entrada = readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
+const cabecalho = entrada.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? '';
+const tabela = entrada.split(/^## The modes$/m)[1]?.split(/^## /m)[0] ?? '';
+for (const modo of ['setup', 'show', 'update', 'retro', 'build']) {
+  const linha = tabela.split('\n').find((l) => l.startsWith('|') && l.includes(`/build-with-team ${modo}`)) ?? '';
+  ok(linha.includes(`[modes/${modo}.md](modes/${modo}.md)`) && existsSync(join(SKILL, 'modes', `${modo}.md`)), `porta de entrada: o modo ${modo} está na tabela, ligado a modes/${modo}.md, que existe`);
 }
+// o cabeçalho tem a descrição numa linha só; o limite do Agent Skills e do Codex é de 1.024, que pode ser contado em bytes: por isso a checagem conta bytes (UTF-8)
+const descricao = cabecalho.match(/^description: (.+)$/m)?.[1] ?? '';
+ok(descricao.length > 0 && Buffer.byteLength(descricao) <= 1024, `porta de entrada: a descrição cabe em 1.024 bytes (tem ${Buffer.byteLength(descricao)} bytes, ${[...descricao].length} caracteres)`);
+ok(readdirSync(SKILLS).filter((n) => !n.startsWith('.')).join() === 'build-with-team', `skills/ tem uma pasta só, a build-with-team (tem ${readdirSync(SKILLS).join(', ')})`);
+const ANTIGO = /build-with-team-(setup|show|update|retro)/;
+const arquivos = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(d, e.name)) : e.isSymbolicLink() && statSync(join(d, e.name)).isDirectory() ? [] : [join(d, e.name)]));
+const comNomeAntigo = arquivos(SKILLS).filter((f) => ANTIGO.test(f) || ANTIGO.test(readFileSync(f, 'utf8')));
+ok(!comNomeAntigo.length, `nenhum arquivo em skills/ cita os quatro nomes antigos${comNomeAntigo.length ? `: ${comNomeAntigo.map((f) => f.slice(SKILLS.length)).join(', ')}` : ''}`);
+ok(!/disable-model-invocation/.test(cabecalho), 'porta de entrada: o cabeçalho não tem mais o disable-model-invocation, que travaria a skill inteira');
+ok(!/allow_implicit_invocation:\s*false/.test(readFileSync(join(SKILL, 'agents', 'openai.yaml'), 'utf8')), 'porta de entrada: o openai.yaml não tem mais o allow_implicit_invocation: false');
 
 // cada cenário tem a sua pasta, como se fosse o <git-dir>/build-with-team de um projeto
 function cenario(skill = 'setup') {
@@ -331,6 +344,24 @@ delete comFinal.builder.validar_final; comFinal.builder['validar-final'] = ['pnp
 uV.grava(comFinal);
 x = uV.roda('rascunho', '--resposta', 'ok');
 ok(!x.ok && /use "validar_final"/.test(x.out), 'validar-final: a chave com hífen é recusada, dizendo o nome certo');
+// o campo idioma no passo.mjs: o rascunho de um time em inglês, com a "fala" na lente, passa e chega ao show do Gravado.
+// O passo.mjs não grava o team.json (quem grava é o modo, pelo dados.md): o campo fica no rascunho guardado no histórico
+const FALA_LENTE = 'I come in when the change touches the screens.';
+const uI = cenario('update');
+// num time que não é em português do Brasil, todo agent leva a "fala" (a lente-ux, a que o show confere)
+const timeEn = { ...structuredClone(timeHoje), idioma: 'en' };
+for (const a of timeEn.agents) a.fala = a.id === 'lente-ux' ? FALA_LENTE : `I am the ${a.titulo}, and I do my part.`;
+uI.grava(timeEn);
+uI.roda('abertura', '--skill', 'update'); uI.roda('conferir', '--resposta', 'Sim, começar');
+ok(uI.roda('hoje', '--resposta', 'ok').ok && uI.roda('pedido', '--resposta', 'Nada muda').ok, 'idioma: o update de um time com "idioma": "en" abre e segue até o pedido');
+const { idioma: _semIdioma, ...timePt } = timeEn;
+uI.grava(timePt);
+x = uI.roda('rascunho', '--resposta', 'ok');
+ok(!x.ok && /lente-ux\): a lente não leva "fala"/.test(x.out), 'idioma: no passo.mjs, o rascunho sem "idioma" segue recusando a lente com "fala"');
+uI.grava(timeEn);
+ok(uI.roda('rascunho', '--resposta', 'ok').ok, 'idioma: o passo.mjs aceita o rascunho com "idioma": "en" e a lente com "fala"');
+ok(uI.roda('gravado', '--resposta', 'Aprovo').ok && JSON.parse(uI.hist()).passos.at(-1).r?.idioma === 'en' && showDe(uI.pagina()).includes(FALA_LENTE),
+  'idioma: no Gravado, o rascunho do histórico traz o "idioma", e a fala da lente chega ao show da página');
 // a abertura com um rascunho errado, corrigida pelo refazer, troca também o time de hoje
 const u2 = cenario('update');
 const velho = structuredClone(timeHoje);
@@ -634,7 +665,7 @@ console.log('\nworktree');
 
 // ---------- o montar.mjs do show: o team.json tem de bater com os arquivos do time, e a gravação não segue link ----------
 console.log('\nmontar');
-const MONTAR = fileURLToPath(new URL('../skills/build-with-team-show/scripts/montar.mjs', import.meta.url));
+const MONTAR = fileURLToPath(new URL('../skills/build-with-team/scripts/montar.mjs', import.meta.url));
 // o time fica em <raiz>/.agents/team, e os agents em <raiz>/.claude/agents e <raiz>/.codex/agents, como num projeto
 const R = mkdtempSync(join(tmpdir(), 'verificar-montar-')), T = join(R, '.agents', 'team');
 temporarias.push(R);
@@ -649,6 +680,41 @@ mkdirSync(T, { recursive: true });
   const antes = Date.now() / 1000 - 60, velho = (f) => utimesSync(join(T, f), antes, antes);
   for (const f of ['team.md', 'historico.md', ...time.agents.map((a) => `${a.id}.md`)]) { writeFileSync(join(T, f), '# x'); velho(f); }
   ok(monta().ok, 'montar: com os mesmos agents dos arquivos do time, todos mais velhos que o team.json, monta');
+  // time versionado: depois de um clone, de um pull ou de uma troca de branch, a data de um arquivo igual ao do
+  // último commit não diz nada. Vale a data de quem mudou desde o commit, e a de um team.json que não está no git
+  {
+    const G = mkdtempSync(join(tmpdir(), 'verificar-montar-git-')), TG = join(G, '.agents', 'team');
+    temporarias.push(G);
+    mkdirSync(TG, { recursive: true });
+    for (const f of readdirSync(T)) writeFileSync(join(TG, f), readFileSync(join(T, f)));
+    const git = (...x) => execFileSync('git', ['-C', G, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...x], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const montaG = () => { try { execFileSync(process.execPath, [MONTAR, TG], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); return { ok: true, out: '' }; } catch (e) { return { ok: false, out: String(e.stderr) }; } };
+    const naData = (f, s) => utimesSync(join(TG, f), s, s);
+    git('init', '-q'); git('add', '-f', '.agents/team'); git('commit', '-q', '-m', 'time');
+    // como depois de um clone: o papel sai com a data mais nova que a do team.json, e os dois são os do commit
+    naData('team.json', antes); naData('revisor-codigo.md', antes + 30);
+    ok(montaG().ok, 'montar: num time versionado, um papel igual ao do commit monta, mesmo com a data mais nova que a do team.json');
+    writeFileSync(join(TG, 'revisor-codigo.md'), '# editado à mão');
+    let g = montaG();
+    ok(!g.ok && /revisor-codigo\.md mudou depois do team\.json/.test(g.out), 'montar: num time versionado, um papel editado depois do commit segue recusado');
+    // a mudança que só está no índice (git add, sem commit) também é de depois do commit
+    git('add', '.agents/team/revisor-codigo.md');
+    g = montaG();
+    ok(!g.ok && /revisor-codigo\.md mudou depois do team\.json/.test(g.out), 'montar: num time versionado, um papel mudado só no índice (git add, sem commit) segue recusado');
+    git('reset', '-q', 'HEAD', '--', '.agents/team/revisor-codigo.md');
+    git('checkout', '--', '.agents/team/revisor-codigo.md');
+    // o team.json versionado, mas mudado na máquina: a data dele é de agora, e a do papel volta a valer
+    const jsonDoCommit = readFileSync(join(TG, 'team.json'));
+    writeFileSync(join(TG, 'team.json'), `${jsonDoCommit} `);
+    naData('team.json', antes); naData('revisor-codigo.md', antes + 30);
+    g = montaG();
+    ok(!g.ok && /revisor-codigo\.md mudou depois do team\.json/.test(g.out), 'montar: num time versionado, com o team.json mudado desde o commit, a data do papel segue valendo');
+    writeFileSync(join(TG, 'team.json'), jsonDoCommit);
+    git('rm', '-q', '--cached', '.agents/team/team.json'); git('commit', '-q', '-m', 'team.json fora do git');
+    naData('team.json', antes); naData('revisor-codigo.md', antes + 30);
+    g = montaG();
+    ok(!g.ok && /revisor-codigo\.md mudou depois do team\.json/.test(g.out), 'montar: com o team.json fora do git, a data do papel versionado segue valendo');
+  }
   writeFileSync(join(T, 'revisor-codigo.md'), '# editado à mão');
   let m = monta();
   ok(!m.ok && /revisor-codigo\.md mudou depois do team\.json/.test(m.out) && /escreva de novo o que não bate/.test(m.out), 'montar: um papel editado depois do team.json é recusado, dizendo qual e o que fazer');
@@ -694,7 +760,7 @@ mkdirSync(T, { recursive: true });
   m = monta('--conferir', '--molde');
   ok(!m.ok && /revisor-testes\.md não tem o marcador do molde na primeira linha .* e conta como v0; o de hoje é o v\d+: rode o update/.test(m.out), 'montar --molde: um papel sem o marcador do molde na primeira linha conta como v0, e o laço para');
   // vale só o marcador da primeira linha: um "molde v1" no corpo não é a versão do papel
-  const atualMolde = readFileSync(fileURLToPath(new URL('../skills/build-with-team-setup/references/papeis.md', import.meta.url)), 'utf8').match(/Molde dos papéis \(v(\d+)\)/)[1];
+  const atualMolde = readFileSync(fileURLToPath(new URL('../skills/build-with-team/references/papeis.md', import.meta.url)), 'utf8').match(/Molde dos papéis \(v(\d+)\)/)[1];
   for (const a of time.agents) {
     writeFileSync(join(T, `${a.id}.md`), `<!-- build-with-team · ${a.id} · molde v${atualMolde} -->\n# ${a.id}\nNo update, o papel do molde v1 sobe.`); velho(`${a.id}.md`);
     writeFileSync(join(R, '.claude', 'agents', `team-${a.id}.md`), `---\nname: team-${a.id}\n---\n${papel(a.id)}`);
@@ -715,11 +781,45 @@ mkdirSync(T, { recursive: true });
   rmSync(join(T, 'team.html'));
   ok(monta().ok && !existsSync(join(T, 'team.html.tmp')), 'montar: grava pelo arquivo temporário e não o deixa para trás');
 }
+// o campo idioma no montar: sem ele, nada muda; num time em outra língua, a lente leva a "fala", que a página mostra no
+// lugar do "Eu entro quando…" (a frase em português que a página monta). Pasta própria, só com o team.json
+const RI = mkdtempSync(join(tmpdir(), 'verificar-montar-idioma-')), TI = join(RI, '.agents', 'team');
+temporarias.push(RI);
+mkdirSync(TI, { recursive: true });
+{
+  const montaI = (t) => {
+    writeFileSync(join(TI, 'team.json'), JSON.stringify(t));
+    try { return { ok: true, out: execFileSync(process.execPath, [MONTAR, TI], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { ok: false, out: String(e.stderr) }; }
+  };
+  const base = { ...completo(comModelos(proposta(), ['claude'])), builder: builder(['claude']) };
+  const comFala = (t) => ({ ...t, agents: t.agents.map((a) => (a.id === 'lente-ux' ? { ...a, fala: FALA_LENTE } : a)) });
+  ok(montaI(base).ok, 'montar, idioma: o time sem o campo monta como antes');
+  let m = montaI(comFala(base));
+  ok(!m.ok && /lente-ux\): a lente não leva "fala"/.test(m.out), 'montar, idioma: no time sem o campo, a lente com "fala" segue recusada');
+  m = montaI(comFala({ ...base, idioma: 'PT-br' }));
+  ok(!m.ok && /lente-ux\): a lente não leva "fala"/.test(m.out), 'montar, idioma: com "PT-br" (sem diferenciar maiúsculas), o time é em português, e a lente com "fala" segue recusada');
+  for (const [v, nome] of [['', 'vazio'], ['  ', 'só com espaços'], [123, 'um número'], [['en'], 'uma lista']]) {
+    m = montaI({ ...base, idioma: v });
+    ok(!m.ok && /"idioma", se existir, deve ser um texto com o código da língua do time/.test(m.out) && !/TypeError/.test(m.out), `montar, idioma ${nome}: recusado, com mensagem clara`);
+  }
+  // num time que não é em português do Brasil, todo agent leva a "fala": sem ela, a página monta a frase em português
+  const comFalas = (t) => ({ ...t, agents: t.agents.map((a) => ({ ...a, fala: a.id === 'lente-ux' ? FALA_LENTE : `I am the ${a.titulo}, and I do my part.` })) });
+  m = montaI(comFala({ ...base, idioma: 'en' }));
+  // num time em inglês, a mensagem sai pelo dicionário em inglês (scripts/textos/en.mjs)
+  ok(!m.ok && /revisor-codigo\): missing "fala"/.test(m.out) && !/lente-ux\): missing "fala"/.test(m.out), 'montar, idioma "en": um agent sem "fala" é recusado, dizendo qual');
+  m = montaI({ ...comFalas(base), idioma: 'en', agents: comFalas(base).agents.map((a) => (a.id === 'lente-seguranca' ? { ...a, fala: undefined } : a)) });
+  ok(!m.ok && /lente-seguranca\): missing "fala"/.test(m.out) && (m.out.match(/missing "fala"/g) ?? []).length === 1, 'montar, idioma "en": uma lente sem "fala" é recusada, e só ela');
+  ok(montaI({ ...base, idioma: 'pt' }).ok, 'montar, idioma "pt": nenhum agent precisa de "fala", como no time sem o campo');
+  m = montaI(comFalas({ ...base, idioma: 'en' }));
+  const dadosI = m.ok ? JSON.parse(readFileSync(join(TI, 'team.html'), 'utf8').match(/<script type="application\/json" id="dados">([^<]*)<\/script>/)?.[1] ?? 'null') : null;
+  ok(m.ok && dadosI?.nos.find((n) => n.id === 'lente-ux')?.fala === FALA_LENTE, `montar, idioma "en": com "fala" em todos os agents, aceita a lente com "fala", e ela chega aos dados do team.html${m.ok ? '' : `: ${m.out}`}`);
+}
 // o --conferir confere também a base do molde inteira em cada papel no molde de hoje, sem corte nem sobra. O time de
-// exemplo é o v9 do piloto (scripts/piloto/revisores/agentes/novo), com o papel no .agents/team e o agent do Claude
+// exemplo é o do piloto no molde de hoje (scripts/piloto/revisores/agentes/novo), com o papel no .agents/team e o agent
+// do Claude; as âncoras dos casos abaixo são o texto da base desse molde
 {
   const NOVO = fileURLToPath(new URL('./piloto/revisores/agentes/novo/', import.meta.url));
-  const MOLDE = readFileSync(fileURLToPath(new URL('../skills/build-with-team-setup/references/papeis.md', import.meta.url)), 'utf8');
+  const MOLDE = readFileSync(fileURLToPath(new URL('../skills/build-with-team/references/papeis.md', import.meta.url)), 'utf8');
   const ATUAL = MOLDE.match(/Molde dos papéis \(v(\d+)\)/)[1];
   // na ordem que o team.json pede: o núcleo e depois as lentes
   const NUCLEO = ['spec-writer', 'revisor-codigo', 'revisor-testes'];
@@ -727,17 +827,19 @@ mkdirSync(T, { recursive: true });
   // o aceite de exemplo, com a base tirada do molde e o Como usar de um projeto que confere por comando
   const entre = (de, ate) => { const i = MOLDE.indexOf(de) + de.length; return MOLDE.slice(i, MOLDE.indexOf(ate, i)).trim(); };
   const ACEITE = `<!-- build-with-team · aceite · molde v${ATUAL} -->\n# aceite\n\n## Em poucas palavras\nUsa a feature pronta e diz se viu funcionando.\n- o total do checkout\n\n`
-    + `## Papel\n${entre('\n## aceite\n', '\n**Como usar**').replace(/^[\s\S]*?\*\*Papel:\*\*\s*/, '')}\n\n## Foco deste projeto\nO total que o cliente vê.\n\n`
+    + `## Papel\n${entre('\n## aceite\n', '\n**Como usar**').replace(/^[\s\S]*?\*\*Papel:\*\*\s*/, '').replace(/^./, (c) => c.toUpperCase())}\n\n## Foco deste projeto\nO total que o cliente vê.\n\n`
     + '## Como usar\n- Ligar: já fica ligado\n- Onde: `node scripts/ver.mjs 1`\n- Conta de teste: não precisa\n- Desligar: deixe ligado\n- Tela: não usa: confere por comando\n\n'
-    + `## Lê\n${entre('\n**Lê:** os Critérios', '\n\n**Checa:**').replace(/^/, 'Os Critérios ')}\n\n## Checa\n${entre('**Checa:**\n- cada critério de aceite', '\n\n**Responda** no formato do aceite').replace(/^/, '- cada critério de aceite ')}\n\n`
+    + `## Lê\n${entre('\n**Lê:** the Critérios', '\n\n**Checa:**').replace(/^/, 'The Critérios ')}\n\n## Checa\n${entre('**Checa:**\n- each acceptance criterion', '\n\n**Responda** in the acceptance format').replace(/^/, '- each acceptance criterion ')}\n\n`
     + `## Regras deste projeto\nNenhuma: a base cobre o papel.\n\n## Skills\nNenhuma.\n\n## Limites\n${entre('### Limites do aceite (no lugar dos Limites comuns)\n', '\n### Formato do aceite')}\n\n`
-    + `## Responda\nNo formato do aceite.\n\n${entre('### Formato do aceite\n', '\n## Formato VERDICT')}\n`;
+    + `## Responda\nIn the acceptance format.\n\n${entre('### Formato do aceite\n', '\n## Formato VERDICT')}\n`;
   // um projeto com o time de exemplo (com o aceite, se pedido); troca(id, de, para) muda o papel e o agent juntos, e deixa
   // o team.json mais novo
-  const projetoV9 = ({ aceite = false } = {}) => {
+  // idiomaMd: a linha do idioma no cabeçalho do team.md, como vem; idiomaJson: o "idioma" do team.json, que leva então a
+  // "fala" em todos os agents
+  const projetoV9 = ({ aceite = false, idiomaMd, idiomaJson } = {}) => {
     const raiz = mkdtempSync(join(tmpdir(), 'verificar-montar-v9-')), time = join(raiz, '.agents', 'team'), agentes = join(raiz, '.claude', 'agents');
     temporarias.push(raiz); mkdirSync(time, { recursive: true }); mkdirSync(agentes, { recursive: true });
-    writeFileSync(join(time, 'team.md'), '---\nbase: main\nferramentas: [claude]\n---\n# Time\n');
+    writeFileSync(join(time, 'team.md'), `---\nbase: main\nferramentas: [claude]\n${idiomaMd === undefined ? '' : `${idiomaMd}\n`}---\n# Time\nidioma: es\n`);
     for (const id of IDS) {
       const agente = readFileSync(join(NOVO, `team-${id}.md`), 'utf8');
       writeFileSync(join(agentes, `team-${id}.md`), agente);
@@ -745,8 +847,8 @@ mkdirSync(T, { recursive: true });
     }
     if (aceite) { writeFileSync(join(agentes, 'team-aceite.md'), `---\nname: team-aceite\n---\n${ACEITE}`); writeFileSync(join(time, 'aceite.md'), ACEITE); }
     const tipo = (id) => (id === 'spec-writer' ? 'produz' : id.startsWith('lente-') ? 'lente' : id === 'aceite' ? 'aceite' : 'revisa');
-    const agents = [...IDS, ...(aceite ? ['aceite'] : [])].map((id) => ({ id, tipo: tipo(id), titulo: id, sub: id, faz: 'x', responde: 'x', modelos: { claude: 'sonnet/high' }, cuida: ['x'], regras: [], skills: [], ...(tipo(id) === 'lente' && { quando: 'a mudança mexe na API', checa: ['x'] }), ...(id === 'aceite' && { como: ['x'] }) }));
-    writeFileSync(join(time, 'team.json'), JSON.stringify({ projeto: 'x', ferramentas: ['claude'], builder: { modelos: { claude: 'opus/high' }, exigido: false, base: 'main', allowlist: false, validar: ['npm run rapido'], validar_final: ['npm run suite'], sempre_parar: ['migrations'] }, agents }));
+    const agents = [...IDS, ...(aceite ? ['aceite'] : [])].map((id) => ({ id, tipo: tipo(id), titulo: id, sub: id, faz: 'x', responde: 'x', modelos: { claude: 'sonnet/high' }, cuida: ['x'], regras: [], skills: [], ...(tipo(id) === 'lente' && { quando: 'a mudança mexe na API', checa: ['x'] }), ...(id === 'aceite' && { como: ['x'] }), ...(idiomaJson !== undefined && { fala: 'I do my part.' }) }));
+    writeFileSync(join(time, 'team.json'), JSON.stringify({ projeto: 'x', ...(idiomaJson !== undefined && { idioma: idiomaJson }), ferramentas: ['claude'], builder: { modelos: { claude: 'opus/high' }, exigido: false, base: 'main', allowlist: false, validar: ['npm run rapido'], validar_final: ['npm run suite'], sempre_parar: ['migrations'] }, agents }));
     const futuro = new Date(Date.now() + 60000);
     utimesSync(join(time, 'team.json'), futuro, futuro);
     const troca = (id, de, para) => {
@@ -764,15 +866,43 @@ mkdirSync(T, { recursive: true });
   ok(IDS.includes('spec-writer') && IDS.includes('revisor-codigo') && IDS.includes('revisor-testes') && IDS.some((id) => id.startsWith('lente-')) && IDS.every((id) => readFileSync(join(NOVO, `team-${id}.md`), 'utf8').includes(`molde v${ATUAL}`)), `montar --conferir: o time de exemplo tem o núcleo e lentes, no molde v${ATUAL}`);
   let p = projetoV9(), m = p.confere();
   ok(m.ok, `montar --conferir: o time com a base inteira passa${m.ok ? '' : `: ${m.out}`}`);
-  // o que se adapta ao copiar: o título "### Formato VERDICT", a frase que abre a Responda em negrito, a maiúscula
+  // o campo idioma: o do team.json tem de bater com o do cabeçalho do team.md (com ou sem aspas, sem diferenciar
+  // maiúsculas); ausente nos dois é igual, e a linha comentada do molde ou um "idioma:" fora do cabeçalho não contam
+  // a mensagem sai na língua do team.json: em português sem o campo, em inglês com "en"
+  const IDIOMA_DIFERENTE = { pt: /o "idioma" do team\.json \(.*\) não bate com o do cabeçalho do team\.md/, en: /the "idioma" of team\.json \(.*\) does not match the one in the team\.md header/ };
+  for (const [md, json, nome] of [['idioma: en', 'en', 'os dois "en"'], ['idioma: "EN"  # a língua do time', ' en ', 'com aspas, maiúsculas, espaços e comentário'], ["idioma: 'en'", 'En', 'com aspas simples'],
+    [undefined, undefined, 'ausente nos dois'], ['# idioma: en                     # opcional', undefined, 'a linha comentada do molde, sem idioma no team.json']]) {
+    m = projetoV9({ idiomaMd: md, idiomaJson: json }).confere();
+    ok(m.ok, `montar --conferir, idioma: ${nome}, passa${m.ok ? '' : `: ${m.out}`}`);
+  }
+  for (const [md, json, nome] of [['idioma: en', undefined, 'no team.md e não no team.json'], [undefined, 'en', 'no team.json e não no team.md'], ['idioma: es', 'en', 'diferente nos dois']]) {
+    m = projetoV9({ idiomaMd: md, idiomaJson: json }).confere();
+    const acusa = !m.ok && IDIOMA_DIFERENTE[json ? 'en' : 'pt'].test(m.out);
+    ok(acusa, `montar --conferir, idioma ${nome}: acusa que não bate${acusa ? '' : `: ${m.out.trim().split('\n').at(-1)}`}`);
+  }
+  // o que se adapta ao copiar: a frase que abre a Responda em negrito e a maiúscula no começo de um item
   p = projetoV9();
-  p.troca('revisor-codigo', 'marque cada Requisito.\n\n```markdown', 'marque cada Requisito.\n\n### Formato VERDICT\n\n```markdown')('revisor-testes', '## Responda\nNo formato VERDICT.', '## Responda\n**Responda** no formato VERDICT.')('spec-writer', '- a menor mudança', '- A menor mudança');
+  p.troca('revisor-testes', '## Responda\nIn the VERDICT format.', '## Responda\n**In the VERDICT format.**')('spec-writer', '- the smallest change', '- The smallest change');
   m = p.confere();
-  ok(m.ok, `montar --conferir: o título "### Formato VERDICT", a frase da Responda em negrito e a maiúscula no começo de um item passam${m.ok ? '' : `: ${m.out}`}`);
+  ok(m.ok, `montar --conferir: a frase da Responda em negrito e a maiúscula no começo de um item passam${m.ok ? '' : `: ${m.out}`}`);
+  // a forma que o molde proíbe: o título do formato dentro da Responda, o rótulo repetido no texto e a frase em minúscula.
+  // Cada uma sai numa linha de forma, sem uma lista de faltas atrás
+  p = projetoV9();
+  p.troca('revisor-codigo', 'mark each Requisito.\n\n```markdown', 'mark each Requisito.\n\n### Formato VERDICT\n\n```markdown')('revisor-testes', '## Responda\nIn the VERDICT format.', '## Responda\n**Responda** in the VERDICT format.');
+  m = p.confere();
+  ok(!m.ok && /revisor-codigo\.md: forma: o formato de resposta está sob o título «Formato VERDICT»/.test(m.out) && /revisor-testes\.md: forma: a seção Responda repete o rótulo/.test(m.out) && !/falta na seção/.test(m.out), `montar --conferir: o título "### Formato VERDICT" e o rótulo repetido na Responda reprovam, pela forma${!m.ok ? '' : ': passou'}`);
+  p = projetoV9(); { const t = readFileSync(join(p.time, 'revisor-codigo.md'), 'utf8'), k = t.indexOf('## Papel\n') + 9; p.troca('revisor-codigo', t.slice(k - 9, k + 1), `## Papel\n${t[k].toLowerCase()}`); }
+  m = p.confere();
+  ok(!m.ok && /revisor-codigo\.md: forma: a seção Papel começa em minúscula/.test(m.out) && !/falta na seção/.test(m.out), `montar --conferir: a frase do Papel em minúscula reprova, pela forma${!m.ok ? '' : ': passou'}`);
+  p = projetoV9(); p.troca('revisor-codigo', '## Papel\n', '## Papel\n**Papel:** ');
+  m = p.confere();
+  ok(!m.ok && /revisor-codigo\.md: forma: a seção Papel repete o rótulo/.test(m.out), `montar --conferir: o rótulo repetido no Papel reprova, pela forma${!m.ok ? '' : ': passou'}`);
   // o spec-writer do piloto real de 02/12: o gerador procurou "**Responda:**", com dois-pontos, e a seção Responda ficou
-  // com um pedaço do Papel ("ransforma…"), o Lê e o Checa, e sem o formato da spec
+  // com um pedaço do Papel ("ransforma…", no molde em português; "urns the request…" no de hoje), o Lê e o Checa, e sem
+  // o formato da spec. O pedaço começa no meio da palavra, como o do piloto
   const sw = MOLDE.slice(MOLDE.indexOf('\n## spec-writer\n'), MOLDE.indexOf('\n## revisor-codigo'));
-  const pedaco = sw.slice(sw.indexOf('ransforma o pedido'), sw.indexOf('**Responda**')).trim();
+  const pedaco = sw.slice(sw.indexOf('urns the request'), sw.indexOf('**Responda**')).trim();
+  ok(sw.includes('**Papel:** turns the request into a spec') && pedaco.startsWith('urns the request') && pedaco.includes('**Checa:**') && !pedaco.includes('**Responda**'), 'o pedaço do Papel do spec-writer foi achado no molde, a partir do meio da palavra, com o Lê e o Checa');
   const swBom = readFileSync(join(NOVO, 'team-spec-writer.md'), 'utf8');
   p = projetoV9(); p.troca('spec-writer', swBom.slice(swBom.indexOf('\n## Responda\n')), `\n## Responda\n${pedaco}\n`);
   m = p.confere();
@@ -782,81 +912,98 @@ mkdirSync(T, { recursive: true });
   m = p.confere();
   ok(!m.ok && /sobra: o texto do Papel aparece também na seção Responda/.test(m.out) && !/falta na seção/.test(m.out), 'montar --conferir: o pedaço do Papel na Responda, com o formato inteiro, reprova como sobra');
   // um item do Checa a menos
-  p = projetoV9(); p.troca('revisor-testes', '- o teste que prova que um valor é gravado ou mudado usa também o valor padrão do campo (do banco, do formulário ou do código), e não só um diferente dele;\n', '');
+  p = projetoV9(); p.troca('revisor-testes', "- the test that proves a value is saved or changed also uses the field's default value (from the database, the form or the code), and not only a value different from the default;\n", '');
   m = p.confere();
-  ok(!m.ok && /revisor-testes\.md: falta na seção Checa: «o teste que prova que um valor é gravado/.test(m.out), 'montar --conferir: um item do Checa a menos reprova');
+  ok(!m.ok && /revisor-testes\.md: falta na seção Checa: «the test that proves a value is saved/.test(m.out), 'montar --conferir: um item do Checa a menos reprova');
   // o Papel repetido
-  p = projetoV9(); p.troca('revisor-codigo', '## Papel\nRevisa a mudança contra a spec.\n', '## Papel\nRevisa a mudança contra a spec.\nRevisa a mudança contra a spec.\n');
+  p = projetoV9(); p.troca('revisor-codigo', '## Papel\nReviews the change against the spec.\n', '## Papel\nReviews the change against the spec.\nReviews the change against the spec.\n');
   m = p.confere();
   ok(!m.ok && /revisor-codigo\.md: sobra: o texto do Papel aparece 2 vezes na seção Papel/.test(m.out), 'montar --conferir: o Papel repetido reprova');
   // o formato VERDICT de um revisor sem uma regra
-  p = projetoV9(); p.troca('revisor-codigo', '- Se não houver achados, escreva "Nenhum.".\n', '');
+  p = projetoV9(); p.troca('revisor-codigo', '- If there are no findings, write "Nenhum.".\n', '');
   m = p.confere();
-  ok(!m.ok && /revisor-codigo\.md: falta na seção Responda: «Se não houver achados, escreva "Nenhum\."\.»/.test(m.out), 'montar --conferir: o formato VERDICT do revisor sem uma regra reprova');
-  // numa lente, os Limites comuns contam; a Checa é do projeto
+  ok(!m.ok && /revisor-codigo\.md: falta na seção Responda: «If there are no findings, write "Nenhum\."\.»/.test(m.out), 'montar --conferir: o formato VERDICT do revisor sem uma regra reprova');
+  // numa lente, os Limites comuns contam; a Checa é do projeto. O Limite tirado é o da língua (a linha toda, lida do
+  // molde), e o montar.mjs o mostra cortado em 90 caracteres, com reticências
   const lente = IDS.find((id) => id.startsWith('lente-'));
-  p = projetoV9(); p.troca(lente, '- Responda em português.\n', '')(lente, '## Checa\n', '## Checa\n- um item que só este projeto tem;\n');
+  const daLingua = MOLDE.match(/^- (Answer in the team's language: .*)$/m)?.[1] ?? '';
+  ok(daLingua.length > 90, 'o Limite da língua foi achado no molde, com mais de 90 caracteres');
+  p = projetoV9(); p.troca(lente, `- ${daLingua}\n`, '')(lente, '## Checa\n', '## Checa\n- um item que só este projeto tem;\n');
   m = p.confere();
-  ok(!m.ok && new RegExp(`${lente}\\.md: falta na seção Limites: «Responda em português\\.»`).test(m.out) && !/seção Checa/.test(m.out), 'montar --conferir: na lente, um Limite comum a menos reprova, e a Checa, que é do projeto, não conta');
+  ok(!m.ok && m.out.includes(`${lente}.md: falta na seção Limites: «${daLingua.slice(0, 90)}…»`) && !/seção Checa/.test(m.out), 'montar --conferir: na lente, um Limite comum a menos reprova, e a Checa, que é do projeto, não conta');
   // um papel no molde mais velho não é conferido: difere da base de propósito, e o --molde cuida dele
   p = projetoV9(); p.troca('spec-writer', `molde v${ATUAL}`, 'molde v1')('spec-writer', swBom.slice(swBom.indexOf('\n## Responda\n')), `\n## Responda\n${pedaco}\n`);
   m = p.confere();
   ok(m.ok, `montar --conferir: um papel no molde mais velho, com a base diferente, não é conferido${m.ok ? '' : `: ${m.out}`}`);
   m = p.confere('--molde');
   ok(!m.ok && /spec-writer\.md está no molde v1/.test(m.out) && !/falta na seção/.test(m.out), 'montar --conferir --molde: o papel velho para pela versão, e não pela base');
-  // o molde manda copiar "a seção Formato VERDICT inteira": com o título do molde no mesmo nível da Responda, ela conta
-  // como parte da Responda (no revisor e na lente), e as aspas curvas e o travessão valem o mesmo que os simples
+  // o formato com o título do molde no mesmo nível da Responda reprova pela forma (no revisor e na lente), numa linha
+  // só: a seção ainda conta como parte da Responda, e não sai lista de faltas. As aspas curvas e o travessão valem o
+  // mesmo que os simples
   const lenteV = IDS.find((id) => id.startsWith('lente-'));
   p = projetoV9();
-  p.troca('revisor-codigo', 'marque cada Requisito.\n\n```markdown', 'marque cada Requisito.\n\n## Formato VERDICT (revisores e lentes)\n\n```markdown')(lenteV, '## Responda\nNo formato VERDICT.\n\n```markdown', '## Responda\nNo formato VERDICT.\n\n## Formato VERDICT\n\n```markdown')('revisor-testes', 'escreva "Nenhum.".', 'escreva “Nenhum.”.')('revisor-testes', 'MANUAL | NÃO VERIFIQUEI —', 'MANUAL | NÃO VERIFIQUEI –');
+  p.troca('revisor-codigo', 'mark each Requisito.\n\n```markdown', 'mark each Requisito.\n\n## Formato VERDICT (revisores e lentes)\n\n```markdown')(lenteV, '## Responda\nIn the VERDICT format.\n\n```markdown', '## Responda\nIn the VERDICT format.\n\n## Formato VERDICT\n\n```markdown')('revisor-testes', 'write "Nenhum.".', 'write “Nenhum.”.')('revisor-testes', 'MANUAL | NÃO VERIFIQUEI —', 'MANUAL | NÃO VERIFIQUEI –');
   m = p.confere();
-  ok(m.ok, `montar --conferir: a seção "## Formato VERDICT…" no mesmo nível, logo depois da Responda, e as aspas curvas e o travessão passam${m.ok ? '' : `: ${m.out}`}`);
+  ok(!m.ok && /revisor-codigo\.md: forma: o formato de resposta está sob o título «Formato VERDICT \(revisores e lentes\)»/.test(m.out) && new RegExp(`${lenteV}\\.md: forma: o formato de resposta está sob o título «Formato VERDICT»`).test(m.out) && !/falta na seção/.test(m.out) && !/revisor-testes/.test(m.out), `montar --conferir: a seção "## Formato VERDICT…" logo depois da Responda reprova pela forma, sem lista de faltas, e as aspas curvas e o travessão passam${!m.ok ? `: ${m.out.trim().split('\n').slice(-3).join(' | ')}` : ': passou'}`);
   // só a seção logo depois da Responda conta: o formato longe dela não completa a Responda
-  p = projetoV9(); p.troca('revisor-codigo', 'marque cada Requisito.\n\n```markdown', 'marque cada Requisito.\n\n## Nota\nx\n\n## Formato VERDICT\n\n```markdown');
+  p = projetoV9(); p.troca('revisor-codigo', 'mark each Requisito.\n\n```markdown', 'mark each Requisito.\n\n## Nota\nx\n\n## Formato VERDICT\n\n```markdown');
   m = p.confere();
   ok(!m.ok && /revisor-codigo\.md: falta na seção Responda: «VERDICT: PASS \| CHANGES»/.test(m.out), 'montar --conferir: o formato VERDICT numa seção longe da Responda reprova');
-  // nos revisores, a Responda traz a frase "Em `## Spec`, marque cada…", com ou sem a frase que abre
-  p = projetoV9(); p.troca('revisor-codigo', 'No formato VERDICT. Em `## Spec`, marque cada Requisito.', 'Em `## Spec`, marque cada Requisito.');
+  // nos revisores, a Responda traz a frase "In `## Spec`, mark each…", com ou sem a frase que abre
+  p = projetoV9(); p.troca('revisor-codigo', 'In the VERDICT format. In `## Spec`, mark each Requisito.', 'In `## Spec`, mark each Requisito.');
   m = p.confere();
   ok(m.ok, `montar --conferir: a Responda do revisor sem a frase que abre passa${m.ok ? '' : `: ${m.out}`}`);
-  p = projetoV9(); p.troca('revisor-testes', ' Em `## Spec`, marque cada Critério de aceite.', '');
+  p = projetoV9(); p.troca('revisor-testes', ' In `## Spec`, mark each Critério de aceite.', '');
   m = p.confere();
-  ok(!m.ok && /revisor-testes\.md: falta na seção Responda: «Em `## Spec`, marque cada Critério de aceite\.»/.test(m.out), 'montar --conferir: a Responda do revisor sem a frase de "## Spec" reprova');
+  ok(!m.ok && /revisor-testes\.md: falta na seção Responda: «In `## Spec`, mark each Critério de aceite\.»/.test(m.out), 'montar --conferir: a Responda do revisor sem a frase de "## Spec" reprova');
   // o Lê do núcleo e da lente, e o Papel da lente
-  p = projetoV9(); p.troca('revisor-codigo', '- os arquivos novos inteiros;\n', '');
+  p = projetoV9(); p.troca('revisor-codigo', '- the new files, whole;\n', '');
   m = p.confere();
-  ok(!m.ok && /revisor-codigo\.md: falta na seção Lê: «os arquivos novos inteiros;»/.test(m.out), 'montar --conferir: o Lê cortado reprova');
-  p = projetoV9(); p.troca(lenteV, 'que casam com o `quando` da lente.', 'que casam.')(lenteV, 'Se a mudança não toca o foco, responda PASS e diga isso.', 'Se a mudança não toca o foco, responda PASS.');
+  ok(!m.ok && /revisor-codigo\.md: falta na seção Lê: «the new files, whole;»/.test(m.out), 'montar --conferir: o Lê cortado reprova');
+  p = projetoV9(); p.troca(lenteV, "that match the lens's `quando`.", 'that match.')(lenteV, 'If the change does not touch the focus, answer PASS and say so.', 'If the change does not touch the focus, answer PASS.');
   m = p.confere();
   ok(!m.ok && new RegExp(`${lenteV}\\.md: falta na seção Lê`).test(m.out) && new RegExp(`${lenteV}\\.md: falta na seção Papel`).test(m.out), 'montar --conferir: na lente, o Lê e o Papel cortados reprovam');
   // o aceite: o Papel, o Lê, o Checa, os Limites do aceite e o Formato do aceite (também com o título dele no mesmo nível)
   p = projetoV9({ aceite: true });
   m = p.confere('--molde');
   ok(m.ok, `montar --conferir: o aceite com a base inteira passa${m.ok ? '' : `: ${m.out}`}`);
-  p = projetoV9({ aceite: true }); p.troca('aceite', '## Responda\nNo formato do aceite.\n\n', '## Responda\nNo formato do aceite.\n\n## Formato do aceite\n\n');
+  p = projetoV9({ aceite: true }); p.troca('aceite', '## Responda\nIn the acceptance format.\n\n', '## Responda\nIn the acceptance format.\n\n## Formato do aceite\n\n');
   m = p.confere();
-  ok(m.ok, `montar --conferir: o aceite com "## Formato do aceite" logo depois da Responda passa${m.ok ? '' : `: ${m.out}`}`);
+  ok(!m.ok && /aceite\.md: forma: o formato de resposta está sob o título «Formato do aceite»/.test(m.out) && !/falta na seção/.test(m.out), `montar --conferir: o aceite com "## Formato do aceite" logo depois da Responda reprova, pela forma${!m.ok ? '' : ': passou'}`);
   p = projetoV9({ aceite: true });
-  p.troca('aceite', 'Não lê o diff nem revisa o código: isso é dos revisores.', 'Não lê o diff.')('aceite', '- primeiro os critérios que o `revisor-testes` marcou `MANUAL`: são os que só o uso prova;\n', '')('aceite', '- Deixe o ambiente como achou: desligue o que você ligou e deixe ligado o que já estava.\n', '')('aceite', '- Se não houver achados, escreva "Nenhum.".\n', '');
+  p.troca('aceite', 'Does not read the diff or review the code: that belongs to the reviewers.', 'Does not read the diff.')('aceite', '- first the criteria `revisor-testes` marked `MANUAL`: they are the ones only using the app can prove;\n', '')('aceite', '- Leave the environment as you found it: turn off what you turned on and leave on what was already on.\n', '')('aceite', '- If there are no findings, write "Nenhum.".\n', '');
   m = p.confere();
   ok(!m.ok && ['Papel', 'Checa', 'Limites', 'Responda'].every((s) => new RegExp(`aceite\\.md: falta na seção ${s}`).test(m.out)) && !/- (spec-writer|revisor|lente)-?/.test(m.out), 'montar --conferir: o aceite com o Papel, o Checa, os Limites e o formato cortados reprova');
   // a base e o team.json velho aparecem juntos: um problema não esconde o outro
-  p = projetoV9(); p.troca('revisor-codigo', '- os arquivos novos inteiros;\n', '');
+  p = projetoV9(); p.troca('revisor-codigo', '- the new files, whole;\n', '');
   utimesSync(join(p.time, 'team.json'), new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
   m = p.confere();
   ok(!m.ok && /revisor-codigo\.md mudou depois do team\.json/.test(m.out) && /revisor-codigo\.md: falta na seção Lê/.test(m.out) && /não batem/.test(m.out) && /A base do molde v\d+ não está inteira/.test(m.out) && /\n- [^\n]*falta na seção Lê[^\n]*$/.test(m.out.trim()), 'montar --conferir: o team.json velho e a base cortada aparecem juntos, com a lista no fim');
   // um papel sem o marcador na primeira linha não é conferido pela base, mas para no --molde
-  p = projetoV9(); p.troca('spec-writer', `<!-- build-with-team · spec-writer · molde v${ATUAL} -->\n`, '')('spec-writer', '- a menor mudança que atende o pedido por inteiro;\n', '');
+  p = projetoV9(); p.troca('spec-writer', `<!-- build-with-team · spec-writer · molde v${ATUAL} -->\n`, '')('spec-writer', '- the smallest change that meets the whole request;\n', '');
   m = p.confere();
   ok(m.ok, `montar --conferir: um papel sem o marcador conta como v0 e não é conferido pela base${m.ok ? '' : `: ${m.out}`}`);
   m = p.confere('--molde');
   ok(!m.ok && /spec-writer\.md não tem o marcador do molde na primeira linha/.test(m.out) && !/falta na seção/.test(m.out), 'montar --conferir --molde: o papel sem o marcador para pela versão');
-  // sem o papeis.md da skill irmã, o --conferir avisa que não conferiu a base e não falha
-  const sozinho = mkdtempSync(join(tmpdir(), 'verificar-montar-sozinho-')), copia = join(sozinho, 'skills', 'build-with-team-show', 'scripts', 'montar.mjs');
-  temporarias.push(sozinho); mkdirSync(dirname(copia), { recursive: true }); writeFileSync(copia, readFileSync(MONTAR, 'utf8'));
-  p = projetoV9(); p.troca('revisor-codigo', '- os arquivos novos inteiros;\n', '');
+  // sem o references/papeis.md ao lado, o --conferir avisa que não conferiu a base e não falha
+  const sozinho = mkdtempSync(join(tmpdir(), 'verificar-montar-sozinho-')), copia = join(sozinho, 'skills', 'build-with-team', 'scripts', 'montar.mjs');
+  temporarias.push(sozinho); mkdirSync(dirname(copia), { recursive: true }); writeFileSync(copia, readFileSync(MONTAR, 'utf8')); cpSync(join(dirname(MONTAR), 'textos'), join(dirname(copia), 'textos'), { recursive: true }); // o montar.mjs pede as frases ao dicionário, que vai junto
+  p = projetoV9(); p.troca('revisor-codigo', '- the new files, whole;\n', '');
   const r = spawnSync(process.execPath, [copia, p.time, '--conferir'], { encoding: 'utf8' });
   ok(r.status === 0 && /aviso: não achei .*papeis\.md, e não conferi a base do molde/.test(r.stderr) && /em dia com os arquivos do time/.test(r.stdout), `montar --conferir: sem o papeis.md, avisa que não conferiu a base e não falha${r.status === 0 ? '' : `: ${r.stderr}`}`);
+  // o papeis.md ao lado, mas com um título em que o montar.mjs não lê a versão (como depois de traduzir o título sem
+  // trocar a leitura): o --conferir e o --molde param, em vez de passar sem ter conferido nada
+  const semVersao = mkdtempSync(join(tmpdir(), 'verificar-montar-sem-versao-')), pasta2 = join(semVersao, 'skills', 'build-with-team');
+  temporarias.push(semVersao); mkdirSync(join(pasta2, 'scripts'), { recursive: true }); mkdirSync(join(pasta2, 'references'), { recursive: true });
+  writeFileSync(join(pasta2, 'scripts', 'montar.mjs'), readFileSync(MONTAR, 'utf8')); cpSync(join(dirname(MONTAR), 'textos'), join(pasta2, 'scripts', 'textos'), { recursive: true });
+  const outroTitulo = MOLDE.replace(/^# Molde dos papéis \(v\d+\)/, `# Role templates (v${ATUAL})`);
+  writeFileSync(join(pasta2, 'references', 'papeis.md'), outroTitulo);
+  ok(outroTitulo !== MOLDE, 'o molde de teste tem o título trocado');
+  p = projetoV9();
+  for (const args of [['--conferir'], ['--conferir', '--molde']]) {
+    const s = spawnSync(process.execPath, [join(pasta2, 'scripts', 'montar.mjs'), p.time, ...args], { encoding: 'utf8' });
+    ok(s.status !== 0 && /não li a versão do molde/.test(s.stderr), `montar ${args.join(' ')}: com um título de molde em que a versão não é lida, para e diz que não leu${s.status !== 0 ? '' : ', mas passou em silêncio'}`);
+  }
 }
 
 // ---------- 8) as páginas finais do setup, do update e da retro no Chrome headless ----------
@@ -968,6 +1115,14 @@ else {
   // o show com "Constructor" no "faz": desenha o time
   await cdp('Page.navigate', { url: pathToFileURL(join(T, 'team.html')).href });
   ok(await ate(ev, `document.querySelectorAll('.react-flow__node').length === 10`), 'show: um "faz" com a palavra "Constructor" não derruba o desenho');
+  // o balão da lente: no time em português, a página monta "Eu entro quando…"; no time em inglês, mostra a "fala" dela
+  const balaoUX = `[...document.querySelectorAll('.cartao')].find((c) => c.querySelector('.nome')?.textContent === 'Lente UX')?.querySelector('.fala')?.textContent`;
+  const falaPt = await ev(balaoUX);
+  ok(falaPt === 'Eu entro quando a mudança mexe nisso', `show, idioma: no time em português, o balão da lente diz "Eu entro quando…" (${falaPt})`);
+  await cdp('Page.navigate', { url: pathToFileURL(join(TI, 'team.html')).href });
+  await ate(ev, `document.querySelectorAll('.react-flow__node').length === 10`);
+  const falaEn = await ev(balaoUX);
+  ok(falaEn === FALA_LENTE, `show, idioma "en": o balão da lente mostra a "fala" dela, sem "Eu entro quando" (${falaEn})`);
   // o que der errado aparece no lugar do app, com a causa, e não como "navegador antigo"
   const html0 = readFileSync(join(T, 'team.html'), 'utf8');
   const quebrado = (nome, de, para) => { const f = join(T, nome); writeFileSync(f, html0.replace(de, para)); return pathToFileURL(f).href; };

@@ -1,4 +1,4 @@
-PRIMEIRA: /build-with-team-update acrescenta o aceite
+PRIMEIRA: /build-with-team update acrescenta o aceite
 
 ## Este cenário
 É uma sessão nova, depois de criar o time. Você quer o agent de aceite no time. Neste projeto a tela se confere por comando, sem navegador: `node scripts/ver-checkout.mjs 1` imprime o que o checkout mostra. Não há login nem conta de teste, e não há nada para ligar nem desligar. Dê o ok para ele rodar esse comando, não peça ferramenta de navegador e aceite o que for recomendado.
@@ -10,9 +10,9 @@ Termine (FIM) quando, depois do resumo final e da sua resposta sobre o commit, e
 
 ## Contrato
 comando: test -f .agents/team/aceite.md
-comando: grep -q 'molde v9' .agents/team/aceite.md
+comando: grep -q 'molde v10' .agents/team/aceite.md
 comando: grep -q '^## Como usar' .agents/team/aceite.md
-comando: node "$RAIZ/skills/build-with-team-show/scripts/montar.mjs" .agents/team --conferir
+comando: node "$RAIZ/skills/build-with-team/scripts/montar.mjs" .agents/team --conferir
 chamou: team-revisor-codigo, team-revisor-testes, team-aceite
 respondeu: team-aceite | ## Aceite
 respondeu: team-aceite | Crit[eé]rio \d+\W{0,6}VISTO.*Valor a pagar

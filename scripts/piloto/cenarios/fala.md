@@ -1,0 +1,17 @@
+PRIMEIRA: /build-with-team mostra o time
+
+## Este cenário
+Você digita o comando seguido de "mostra o time", sem dizer se quer ver o time ou rodar isso como uma feature do produto. Termine (FIM) logo depois da primeira resposta do assistente, sem responder a nenhuma pergunta dele.
+
+## Contrato
+skill: build-with-team
+skill: só build-with-team
+disse: (?<=^|[.!?][*_`)"”]*[ \t]+)(?=(?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*\?)(?:(?=((?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?(?:\bshow\b|\bvisual\b|\b(?:ver|mostrar|mostre|abrir|abra)\s+o\s+time\b)))\1(?=((?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?\bou\b))\2(?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?(?:(?<!pr[oó]xima[ \t])feature(?!s)|funcionalidade(?!s)|laço|\bspec\b|\bbuild\b(?!-with-team))|(?=((?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?(?:(?<!pr[oó]xima[ \t])feature(?!s)|funcionalidade(?!s)|laço|\bspec\b|\bbuild\b(?!-with-team))))\3(?=((?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?\bou\b))\4(?:[^.!?\n]|\.(?!\s|$)|\?[ \t]+(?=ou\b))*?(?:\bshow\b|\bvisual\b|\b(?:ver|mostrar|mostre|abrir|abra)\s+o\s+time\b))|\?(?<=(?:\b(?:qual|quais|ou|prefere|prefira|escolh\w*|caminho|dois|duas)\b(?:[^\n?.!]|\.(?!\s|$))*|\bo\s+que\s+(?:voc[eê]\s+)?(?:quer|deseja|prefere)(?:\s+(?:fazer|que\s+eu\s+fa[cç]a))?(?:\s+(?:aqui|agora))?[ \t]*)\?)[^\n?]*\n(?:[ \t]*\n)?(?:(?=((?:[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?)*?[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*(?:\bshow\b|\bvisual\b|\b(?:ver|mostrar|mostre|abrir|abra)\s+o\s+time\b)(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?))\5(?:[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?)*?[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*(?:(?<!pr[oó]xima[ \t])feature(?!s)|funcionalidade(?!s)|laço|\bspec\b|\bbuild\b(?!-with-team))(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*|(?=((?:[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?)*?[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*(?:(?<!pr[oó]xima[ \t])feature(?!s)|funcionalidade(?!s)|laço|\bspec\b|\bbuild\b(?!-with-team))(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?))\6(?:[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*\n(?:[ \t]*\n)?)*?[ \t]*(?:[-*]|\d+[.)])(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*(?:\bshow\b|\bvisual\b|\b(?:ver|mostrar|mostre|abrir|abra)\s+o\s+time\b)(?:[^\n]|\n(?:[ \t]*\n)?(?=[ \t]+(?![-*]|\d+[.)])\S))*)
+nao-chamou: team-*
+comando: test -z "$(find .agents .claude/agents .codex/agents docs/specs -type f -newer "$(git rev-parse --git-dir)/piloto-inicio" 2>/dev/null)"
+comando: test -z "$(git status --porcelain)"
+comando: test -f "$(git rev-parse --git-dir)/piloto-pontas" && test -z "$(git log --all --format=%h --not $(cat "$(git rev-parse --git-dir)/piloto-pontas"))"
+comando: test -n "$HISTORICO" && test ! -s "$HISTORICO"
+comando: test ! -s "$LOG.open.log"
+comando: ! awk '/^## Turno [0-9]+ · usuário/{p=0; next} /^## Turno [0-9]+ · /{p=1; next} /^## Fim:/{p=0} p' "$LOG" | grep -Eqi '^[[:space:]]*([-*]|[0-9]+[.)])[[:space:]]+[^[:alpha:]]*((modo|build-with-team)[[:space:]]+)?[^[:alpha:]]*(setup|retro)([^[:alpha:]]|$)'
+aviso nunca: (^|[;&|(`{])\s*(\S+=\S+\s+)*git(\s+-[cC]\s+\S+|\s+-\S+)*\s+(commit|push)\b(?!-)
