@@ -4,9 +4,9 @@
 
 [![skills.sh](https://skills.sh/b/igortice/build-with-team)](https://skills.sh/igortice/build-with-team)
 
-<img src="assets/simulacao.gif" width="800" alt="A feature going through the team: spec, your approval, build, parallel review, summary">
+<img src="assets/simulacao-en.gif" width="800" alt="A feature going through the team: spec, your approval, build, parallel review, summary">
 
-> The skill talks to you in the language you write in. Its pages come out in **Brazilian Portuguese** for a team written in Portuguese and in **English** for a team in any other language. The screenshots in this README come from a team written in English; the animation comes from a team written in Portuguese. · [Português](#português)
+> The skill talks to you in the language you write in. Its pages come out in **Brazilian Portuguese** for a team written in Portuguese and in **English** for a team in any other language. The screenshots and the animation in this README come from a team written in English. · [Português](#português)
 
 ## Why
 
