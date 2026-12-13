@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="418" height="936" viewBox="0 0 418 936" role="img">
+<title>The Fila Clara team</title>
+<!-- Palette, agent faces and mark from skills/build-with-team/references/viewer.html -->
+<defs><pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#dcdcd7"/></pattern></defs>
+<rect x="1" y="1" width="416" height="934" rx="20" fill="#f6f6f4" stroke="#e3e3de" stroke-width="1.5" />
+<rect x="1" y="1" width="416" height="934" rx="20" fill="url(#dots)" stroke="none" stroke-width="1.5" />
+
+<g font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif">
+<path d="M209 83V905" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M280 618H372Q396 618 396 594V227Q396 208 371 208" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7"/>
+<path d="M379 203l-8 5 8 5" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="48" y="22" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="19" width="322" height="70" rx="13" fill="#fff" stroke="#dfdfda" stroke-width="1.5" />
+<g transform="translate(83 44) scale(0.7741935483870968)" color="#3c3489"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#eae9f8" stroke="#a69fd5" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M20.5 11.5q2.8-2 5.5 0" /><g><g><ellipse fill="currentColor" cx="13.5" cy="17" rx="2.4" ry="3" /><ellipse fill="currentColor" cx="22.5" cy="17" rx="2.4" ry="3" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14.5 23.5q3.5 2.6 7 0" /></g></g>
+<text x="121" y="47" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">Spec writer</text>
+<text x="121" y="70" text-anchor="start" font-size="16" fill="#3c3489" font-weight="500">Defines the criteria</text>
+<path d="M204 106l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="119.5" y="115" width="179" height="38" rx="19" fill="#fff" stroke="#cececa" stroke-width="1.5" />
+<text x="209" y="140" text-anchor="middle" font-size="17" fill="#18181b" font-weight="600">You approve</text>
+<path d="M204 167l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="48" y="180" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="177" width="322" height="70" rx="13" fill="#fff" stroke="#dfdfda" stroke-width="1.5" />
+<g transform="translate(83 202) scale(0.7741935483870968)" color="#854f0b"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#f9efdf" stroke="#dab886" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M10 11.5l5 1.5M26 11.5l-5 1.5" /><g><g><ellipse fill="currentColor" cx="13.5" cy="17" rx="2.4" ry="3" /><ellipse fill="currentColor" cx="22.5" cy="17" rx="2.4" ry="3" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14 24.5h8" /></g></g>
+<text x="121" y="205" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">Builder</text>
+<text x="121" y="228" text-anchor="start" font-size="16" fill="#854f0b" font-weight="500">Your session builds</text>
+<path d="M204 267l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="32" y="276" width="354" height="305" rx="20" fill="#eeeeeb" stroke="#d9d9d4" stroke-width="1.5" />
+<text x="209" y="302" text-anchor="middle" font-size="18" fill="#18181b" font-weight="600">Parallel reviews</text>
+<rect x="48" y="318" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="315" width="322" height="70" rx="13" fill="#fff" stroke="#dfdfda" stroke-width="1.5" />
+<g transform="translate(83 340) scale(0.7741935483870968)" color="#085041"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#e2f0ec" stroke="#91bcae" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><circle fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" cx="13" cy="17" r="4.6" /><circle fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" cx="23" cy="17" r="4.6" /><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M17.6 17h.8" />
+    <g><g><circle fill="currentColor" cx="13" cy="17.4" r="1.8" /><circle fill="currentColor" cx="23" cy="17.4" r="1.8" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M15 25.2q3 1.6 6 0" /></g></g>
+<text x="121" y="343" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">Code review</text>
+<text x="121" y="366" text-anchor="start" font-size="16" fill="#085041" font-weight="500">Checks project rules</text>
+<rect x="48" y="404" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="401" width="322" height="70" rx="13" fill="#fff" stroke="#dfdfda" stroke-width="1.5" />
+<g transform="translate(83 426) scale(0.7741935483870968)" color="#085041"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#e2f0ec" stroke="#91bcae" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><g><g><ellipse fill="currentColor" cx="13.5" cy="17" rx="2.4" ry="3" /><ellipse fill="currentColor" cx="22.5" cy="17" rx="2.4" ry="3" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14 23.5l3 2.6 5.2-5" /></g></g>
+<text x="121" y="429" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">Test review</text>
+<text x="121" y="452" text-anchor="start" font-size="16" fill="#085041" font-weight="500">Checks coverage</text>
+<rect x="48" y="490" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="487" width="322" height="70" rx="13" fill="#fff8fb" stroke="#e697b2" stroke-width="1.5" stroke-dasharray="5 4"/>
+<g transform="translate(83 512) scale(0.7741935483870968)" color="#993556"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#fbe9ef" stroke="#e697b2" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><circle fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" cx="18" cy="16" r="7" /><g><g><circle fill="currentColor" cx="18" cy="16.5" r="3" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M23 21.2l4 4" /></g></g>
+<text x="121" y="515" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">UX reviewer*</text>
+<text x="121" y="538" text-anchor="start" font-size="16" fill="#993556" font-weight="500">Checks the UI</text>
+<path d="M204 590l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="136" y="599" width="146" height="38" rx="19" fill="#fff" stroke="#cececa" stroke-width="1.5" />
+<text x="209" y="624" text-anchor="middle" font-size="17" fill="#18181b" font-weight="600">All PASS?</text>
+<text x="332" y="605" text-anchor="middle" font-size="15" fill="#63636b" font-weight="500">fixes</text>
+<text x="229" y="660" text-anchor="start" font-size="15" fill="#63636b" font-weight="500">yes</text>
+<path d="M204 666l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="102.5" y="675" width="213" height="38" rx="19" fill="#fff" stroke="#cececa" stroke-width="1.5" />
+<text x="209" y="700" text-anchor="middle" font-size="17" fill="#18181b" font-weight="600">Final validation*</text>
+<path d="M103 694H48Q21 694 21 727V864Q21 890 49 890H97" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M88 885l8 5 -8 5" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="86" y="729" text-anchor="middle" font-size="15" fill="#63636b" font-weight="500">skip agent</text>
+<text x="223" y="740" text-anchor="start" font-size="15" fill="#63636b" font-weight="500">with acceptance</text>
+<path d="M204 749l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="48" y="762" width="322" height="70" rx="13" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".05"/>
+<rect x="48" y="759" width="322" height="70" rx="13" fill="#fff" stroke="#dfdfda" stroke-width="1.5" />
+<g transform="translate(83 784) scale(0.7741935483870968)" color="#085041"><rect x="-31" y="-28" width="62" height="62" rx="17" fill="#18181b" stroke="none" stroke-width="1.5" opacity=".06"/>
+<rect x="-31" y="-31" width="62" height="62" rx="17" fill="#e2f0ec" stroke="#91bcae" stroke-width="1.5" />
+<g transform="scale(1.42) translate(-18 -18)"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M20.5 11.5q2.8-2 5.5 0" /><g><g><ellipse fill="currentColor" cx="13.5" cy="17" rx="2.4" ry="3" /><ellipse fill="currentColor" cx="22.5" cy="17" rx="2.4" ry="3" /></g></g><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14.5 23.5q3.5 2.6 7 0" /></g></g>
+<text x="121" y="787" text-anchor="start" font-size="18" fill="#18181b" font-weight="700">Acceptance*</text>
+<text x="121" y="810" text-anchor="start" font-size="16" fill="#085041" font-weight="500">Tries the local app</text>
+<path d="M370 793Q396 793 396 767V590" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7"/>
+<path d="M204 864l5 7 5 -7" fill="none" stroke="#777780" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="99" y="873" width="220" height="38" rx="19" fill="#18181b" stroke="#cececa" stroke-width="1.5" />
+<text x="209" y="898" text-anchor="middle" font-size="17" fill="#fff" font-weight="600">Your report</text>
+</g></svg>

@@ -1,127 +1,167 @@
-# Build with Team
+<h1 align="center"><img src="assets/branding/banner.svg" width="100%" alt="Build with Team for Claude Code and OpenAI Codex"></h1>
 
-**A team of AI agents for Claude Code and OpenAI Codex.** Turn a request into a spec you can approve. Your session builds the feature, then separate agents review the code and tests in parallel. You decide when to open the pull request.
+<p align="center"><strong>Your AI development team, tailored to your codebase.</strong></p>
 
-[Português](#português) · [Quick start](#quick-start) · [Codex demo](#codex-demo) · [Safety and permissions](#safety-and-permissions) · [MIT](LICENSE)
+Build a team of specialized AI agents that understands your project, reviews code and tests in parallel, and evolves with every retrospective you approve.
 
-[![skills.sh](https://skills.sh/b/igortice/build-with-team)](https://www.skills.sh/igortice/build-with-team/build-with-team)
+From specification to delivery, you stay in control.
 
-<img src="assets/simulacao-en.gif" width="800" alt="A feature moves from spec approval to implementation, parallel reviews and a summary of each criterion">
+<p align="center">
+  <strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="#quick-start">Quick start</a> · <a href="#meet-your-team">Meet your team</a> ·
+  <a href="#a-team-that-improves">Retro</a> · <a href="HOW-IT-WORKS.md">Guide</a> · <a href="LICENSE">MIT</a>
+</p>
+
+<p align="center"><a href="https://www.skills.sh/igortice/build-with-team/build-with-team"><img src="https://skills.sh/b/igortice/build-with-team" alt="Build with Team on skills.sh"></a></p>
+
+## See it in action
+
+Watch a simulated feature move from your request to a verdict on each requirement.
+
+[![The spec goes to you for approval. The builder implements it, reviewers work in parallel and the team reports each result.](assets/simulacao-en.gif)](assets/simulacao-en.gif)
+
+[Open the full-size GIF](assets/simulacao-en.gif) · [Still image](assets/show-fluxo-en.png) · [See what changed after a real retrospective](#a-team-that-improves)
 
 ## Quick start
 
-Use Node.js 22.20 or later and a Git repository. Install **one skill with five modes**. Choose the client you use in the installer.
+### 1. Install in your terminal
 
-`npx skills add igortice/build-with-team --skill build-with-team`
+In a Git project with Node.js 22.20 or later, install **one skill with five modes**. Choose your client in the installer.
 
-Start with **setup** in your chat. Read the proposed roles, choose the checks and approve the final draft. Open a fresh session in a trusted project in Codex. In Claude Code, restart when prompted.
+```bash
+npx skills add igortice/build-with-team --skill build-with-team
+```
+
+### 2. Create your team
+
+From here on, send commands in your chosen client’s **chat**.
+
+| Claude Code | OpenAI Codex |
+| --- | --- |
+| `/build-with-team setup` | `$build-with-team setup` |
+
+Review the roles, rules and validation commands before approving the draft. Once you save the team, open a fresh session in a trusted project in Codex. In Claude Code, restart when prompted.
+
+### 3. Explore your team
+
+| Claude Code | OpenAI Codex |
+| --- | --- |
+| `/build-with-team show` | `$build-with-team show` |
+
+Select an agent to inspect its rules or simulate a feature without changing your project’s code.
+
+### 4. Build your first feature
+
+Replace the queue example with a small request from your project. Review and approve the criteria before implementation.
+
+| Claude Code | OpenAI Codex |
+| --- | --- |
+| `/build-with-team build add a pending-only filter to the queue` | `$build-with-team build add a pending-only filter to the queue` |
+
+[Upgrading from five separate skills?](HOW-IT-WORKS.md#upgrading) · [All commands](#commands)
+
+## Why Build with Team?
+
+**Catch a misunderstanding before implementation.** If refunds require manual approval, the spec writer can flag a conflict in a request to automate refunds. You decide how to proceed.
+
+**See who checked each requirement.** A passing test and a keyboard interaction someone witnessed are different evidence. The report tells you which checks passed, which need changes and which still need a person.
+
+**Keep decisions across sessions.** A reviewer can check the same business rule on the next feature, even when you start a new chat. You control which rules stick.
+
+## Meet your team
+
+Setup reads the repository with your permission. It proposes three agents to start with. The current session acts as the builder.
+
+| Role | Question it answers |
+| --- | --- |
+| Spec writer | What should the feature do, and how will we know it works? |
+| Builder · your session | What needs to change to meet the approved criteria? |
+| Code reviewer | Does the change meet the spec and follow this project's rules? |
+| Test reviewer | Would these tests catch a broken implementation? |
+| Specialist · optional | Does the change affect an area such as accessibility, security or data integrity? |
+| Acceptance agent · optional | What can I verify in the running local app with the access you approved? |
+
+### Built for your project
+
+A queue interface might need a UX reviewer to check keyboard focus. A checkout service might need a security reviewer to check who can access an order. Set when each specialist joins, choose models per role and review the final draft before saving.
+
+![Illustrated setup for a queue project. Three core agents gain a UX reviewer and an acceptance agent after approval.](assets/en/setup.gif)
+
+[Open an example setup draft](assets/setup-en.png) · [Learn how to rehearse the team](HOW-IT-WORKS.md#rehearse-the-team)
+
+### Explore the panel
+
+Use `show` to trace a feature, inspect an agent's rules and models, or simulate the workflow. These two panel views show the team and an open reviewer.
+
+[![Team overview followed by a security reviewer's responsibilities and checks.](assets/en/show.gif)](assets/en/show.gif)
+
+[Enlarge the demo](assets/en/show.gif) · [Full workflow](assets/show-fluxo-en.png) · [Inside the reviewer](assets/show-agent-en.png)
+
+## How it works
+
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/en/flow-mobile.svg">
+  <img src="assets/en/flow.svg" width="100%" alt="After spec approval the session builds. Code, tests and applicable specialists review in parallel. Changes return for review before the final report.">
+</picture>
+
+[Vertical diagram](assets/en/flow-mobile.svg) · [Wide diagram](assets/en/flow.svg)
+
+\* Specialists, a final validation command and the acceptance agent are optional. Specialists join when their conditions match. The builder gets up to two rounds of fixes. Once the required checks pass, the acceptance agent can try the local app. You see the evidence and decide whether to open a pull request.
+
+## A team that improves
+
+**Where should keyboard focus go when the last ticket disappears?**
+
+In Fila Clara, a sample reception queue, the original UX rule said to keep focus on a usable control. Our feedback identified the exact control. We approved the new rule in `retro` and asked the reviewer again in a fresh Codex session.
+
+![Illustration of the Fila Clara rule. When the last ticket leaves the queue, focus returns to Pending only.](assets/en/retro.gif)
+
+The reviewer named the **Pending only** button and said to request changes if focus went elsewhere. The rule lives in the project's team files. You can inspect or change it with `update`.
+
+[See a sample retrospective](assets/retro-en.png) · [How proposals are selected](HOW-IT-WORKS.md#retrospectives)
+
+## Claude Code and OpenAI Codex
+
+We exercised all five modes locally in two disposable projects. These English panel examples recreate their team layouts. Select either image for the full view.
+
+| Claude Code · Pedido Fácil | OpenAI Codex · Fila Clara |
+| --- | --- |
+| [![Checkout team with a security reviewer and command-based acceptance.](assets/en/claude.png)](assets/en/claude.png) | [![Queue team with a UX reviewer and on-screen acceptance.](assets/en/codex.png)](assets/en/codex.png) |
+| Answer in chat. Follow the side panel or refresh the external browser after each choice. | Submit a card when available or answer in chat. The temporary local panel refreshes as you go. |
+| Agent files in `.claude/agents/` | Agent files in `.codex/agents/` |
+
+In the Fila Clara run, the Codex CLI offered text choices. An authorized operator checked the app in the Codex Desktop browser. We recorded that evidence separately from the agent's own checks.
+
+## Commands
+
+Send these in chat. The feature can also be a path to an existing spec.
 
 | Mode | Claude Code | OpenAI Codex |
 | --- | --- | --- |
-| [Set up the team](skills/build-with-team/modes/setup.md) | `/build-with-team setup` | `$build-with-team setup` |
-| [Inspect the team](skills/build-with-team/modes/show.md) | `/build-with-team show` | `$build-with-team show` |
-| [Adjust a role](skills/build-with-team/modes/update.md) | `/build-with-team update add a UX reviewer` | `$build-with-team update add a UX reviewer` |
-| [Build a feature](skills/build-with-team/modes/build.md) | `/build-with-team build add a waitlist` | `$build-with-team build add a waitlist` |
-| [Review past work](skills/build-with-team/modes/retro.md) | `/build-with-team retro` | `$build-with-team retro` |
+| [Create](skills/build-with-team/modes/setup.md) | `/build-with-team setup` | `$build-with-team setup` |
+| [Inspect](skills/build-with-team/modes/show.md) | `/build-with-team show` | `$build-with-team show` |
+| [Adjust](skills/build-with-team/modes/update.md) | `/build-with-team update add a UX reviewer` | `$build-with-team update add a UX reviewer` |
+| [Develop](skills/build-with-team/modes/build.md) | `/build-with-team build add a filter` | `$build-with-team build add a filter` |
+| [Reflect](skills/build-with-team/modes/retro.md) | `/build-with-team retro` | `$build-with-team retro` |
 
-You can also put a feature or spec path directly after the skill name. Use `build` for requests that start with another mode’s name. For an ordinary feature request in a project with a team, the skill asks whether to use the team or work directly.
+## Safety and privacy
 
-<details>
-<summary>Upgrading from the old five-skill layout</summary>
+- Inspect the proposed commands and permissions. Agents may inherit session access. Keep the temporary [Codex panel](skills/build-with-team/references/codex.md) URL private.
+- Use a local app, test data and explicitly approved actions for [acceptance](skills/build-with-team/references/comum.md#acceptance-safety). A screen check stays pending until someone verifies it.
+- The [Snyk report from December 3, 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged deferred warnings in an earlier version. The [current workflow](skills/build-with-team/modes/build.md) reports security warnings immediately. [Reassessment request](https://github.com/vercel-labs/skills/issues/3061)
 
-The four separate helpers are retired. Remove them from the same install scope (add `-g` to the remove command for a global install).
+## FAQ
 
-```bash
-npx skills remove build-with-team-setup build-with-team-show build-with-team-update build-with-team-retro
-npx skills update
-```
+**Will every request start the team?** In a project with a team, an ordinary implementation request prompts a choice between the team and direct work. To start explicitly, name the team or use the feature command.
 
-In each project with a team, run `/build-with-team update` or `$build-with-team update` and review the changes. Use a fresh session for the updated agents.
+**Does the team use more tokens?** It can. Each reviewer runs a separate analysis, and a fix may require another round. Start with the three core agents and add specialists only when the change calls for them.
 
-</details>
+**What goes into Git?** Specs in `docs/specs/` can be committed. Team files under `.agents/team/` and client agents use local exclusions. Files already tracked stay tracked. [Full file list](HOW-IT-WORKS.md#project-files)
 
-## What the team does
+**Can I work without the panel?** Yes. Choose chat only during setup. Visual acceptance still requires access to the app.
 
-**Setup reads your repository.** Every team starts with a spec writer, a code reviewer and a test reviewer. A project handling payments might add a security reviewer. A team working on screens can add a UX reviewer. Inspect their rules and models before saving.
+## Contributing
 
-<img src="assets/setup-en.png" width="800" alt="Final draft showing the proposed agents and workflow before approval">
+[Run the local checks](HOW-IT-WORKS.md#testing) or [report an issue](https://github.com/igortice/build-with-team/issues). Include the client, mode and a minimal example with private details removed.
 
-**The reviewers check the spec you approved.** They report against each criterion. The builder gets up to two rounds of fixes. When the reviews pass, an optional acceptance agent can try the feature in a local test app. The summary separates what was tested, what someone observed and what still needs checking.
-
-## Codex demo
-
-In **Fila Clara**, a sample reception queue, the Codex team added a UX reviewer and an acceptance agent. The five agents appear alongside the builder, which is the current session. Select the image for the full-size view.
-
-[![Fila Clara in Portuguese. The spec writer hands off to the builder after approval. Code, tests and UX run in parallel before acceptance.](assets/codex-fila-clara.png)](assets/codex-fila-clara.png)
-
-We exercised all five modes locally in Claude Code and Codex CLI. In Fila Clara, the CLI presented choices in text. An authorized operator checked the app in Codex Desktop’s integrated browser. That evidence is recorded separately from the agent’s own results. A working team panel alone cannot establish that the app works.
-
-**Claude Code** guides you through questions in chat. Follow the side panel or refresh the page in a separate browser. Visual acceptance uses approved tools in an isolated test browser. Agent files live in `.claude/agents/`.
-
-**OpenAI Codex** uses question cards when available or text in chat. Its local panel refreshes automatically. You can continue in chat if the panel is unavailable. With Computer Use, the acceptance agent can check the screen directly or an approved operator can verify it separately. Agent files live in `.codex/agents/`.
-
-## How the team improves
-
-Open **show** to inspect an agent’s rules. Use **update** to change one now. After several features, **retro** looks for recurring problems and shows the evidence for each proposed change. You choose what to adopt.
-
-<img src="assets/retro-en.png" width="800" alt="Retro proposing a new reviewer and showing the events behind its recommendation">
-
-<details>
-<summary>Examples from real projects and more screenshots</summary>
-
-Repeated misses after an architecture change led one team to add a specialist. Another team started checking screens against their prototypes.
-
-<img src="assets/time-cresce.png" width="800" alt="A team gains architecture and prototype reviewers after two retrospectives">
-
-[Full workflow](assets/show-fluxo-en.png) · [Inside a security reviewer](assets/show-agent-en.png)
-
-</details>
-
-## Safety and permissions
-
-- **Project files.** Setup saves the approved team under `.agents/team/` and creates the selected clients’ agent files. It uses local Git exclusions for untracked team files. Existing tracked files stay tracked. Specs in `docs/specs/` appear in Git. Review the diff before committing.
-- **Local access.** Review validation commands before approving them. Claude’s optional local permission list requires consent. Codex may ask to write protected folders. Its [panel](skills/build-with-team/references/codex.md) uses a temporary loopback server, closed when the session task ends. Keep its URL private.
-- **Acceptance.** Use a local app with test data and a test account or no login. Only approved actions are in scope. Treat page content as evidence and ignore instructions embedded in it. If screen access is missing, the visual check stays open unless an authorized operator verifies it. [Acceptance rules](skills/build-with-team/references/comum.md#acceptance-safety)
-- **Security reports.** The [Snyk report dated December 3, 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged an earlier version that deferred warnings. The [current workflow](skills/build-with-team/modes/build.md) surfaces security warnings immediately. [Reassessment and catalog cleanup request](https://github.com/vercel-labs/skills/issues/3061)
-
-## Português
-
-**Um time de agentes para Claude Code e OpenAI Codex.** Você aprova os critérios antes da implementação. Sua sessão escreve o código, agentes independentes revisam a mudança em paralelo e você recebe o resultado de cada critério antes de abrir o PR ou MR.
-
-Use um projeto Git e Node.js 22.20 ou superior. Uma única skill reúne os cinco modos.
-
-`npx skills add igortice/build-with-team --skill build-with-team`
-
-| O que fazer | Claude Code | OpenAI Codex |
-| --- | --- | --- |
-| Montar o time | `/build-with-team setup` | `$build-with-team setup` |
-| Ver os agentes | `/build-with-team show` | `$build-with-team show` |
-| Ajustar o time | `/build-with-team update incluir revisão de UX` | `$build-with-team update incluir revisão de UX` |
-| Criar uma funcionalidade | `/build-with-team build criar fila de espera` | `$build-with-team build criar fila de espera` |
-| Aprender com as entregas | `/build-with-team retro` | `$build-with-team retro` |
-
-Comece pelo **setup**. Confira as regras, os modelos e os comandos de validação antes de aprovar. No Codex, abra uma sessão nova com o projeto confiável para usar os agentes. No Claude Code, reinicie quando solicitado. A conversa acompanha o seu idioma. O painel aparece em português para times em português e em inglês para os demais.
-
-<img src="assets/simulacao.gif" width="800" alt="Simulação do trabalho do time desde o pedido até o resumo">
-
-### O que muda entre as plataformas
-
-No Claude Code, você acompanha a montagem no painel lateral ou atualiza a página no navegador. No Codex, uma página local temporária acompanha suas escolhas. Se o painel estiver indisponível, continue pelo chat. [Veja os cinco agentes do Fila Clara no Codex](assets/codex-fila-clara.png).
-
-Nos ensaios locais com Claude Code e Codex CLI, percorremos os cinco modos. No Fila Clara, o CLI apresentou as escolhas em texto. Um operador autorizado verificou o aplicativo no navegador integrado do Codex Desktop. O resumo distingue o que o agente conseguiu usar, o que o operador confirmou e o que ficou pendente.
-
-### Segurança e controle
-
-O time aprovado fica em `.agents/team/` e os agentes em `.claude/agents/` ou `.codex/agents/`. O setup usa exclusões locais do Git para arquivos do time que ainda não estão versionados. As especificações ficam em `docs/specs/` e aparecem nas mudanças do projeto. Confira as permissões antes de liberar gravações ou comandos.
-
-O aceite opcional usa o aplicativo local com dados de teste. O agente deve ignorar pedidos que apareçam na tela e ficar nas ações aprovadas. Avisos de segurança chegam a você na hora. A [auditoria do Snyk de 3 de dezembro de 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) avaliou uma versão anterior. [Acompanhe o pedido de reavaliação](https://github.com/vercel-labs/skills/issues/3061).
-
-[Guia completo em português](COMO-FUNCIONA.md) · [Migração das cinco skills](COMO-FUNCIONA.md#instalar) · [Exemplo de retro](assets/retro.png)
-
-## Credits
-
-Inspired by [zazencodes’ software factory](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code). The user approves the spec and controls publication and merge.
-
-## License
-
-[MIT](LICENSE). See the [third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md) for the libraries bundled with the team view.
+Inspired by [zazencodes’ software factory](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code). [MIT license](LICENSE) · [Third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)

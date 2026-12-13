@@ -6,9 +6,21 @@ argument-hint: "setup | show | update <what to change> | retro | <feature or pat
 
 # Build with Team for Claude Code and OpenAI Codex
 
-Set up a team around this repository’s rules. A spec writer defines the feature, the user approves it, the current session builds it and independent agents review code and tests in parallel. An optional acceptance agent checks the running app.
+Build a team around your repository's rules. Approve a spec before coding, get independent reviews of code and tests in parallel, and choose which lessons your reviewers keep for the next feature.
 
-Start with `/build-with-team setup` in Claude Code or `$build-with-team setup` in Codex. Use `show` to inspect the team, `update` to change it and `retro` to propose improvements from past work. Route the user's request below and read only the chosen mode in `modes/` unless it calls another mode.
+[Watch the demo](https://github.com/igortice/build-with-team#see-it-in-action) · [English guide](https://github.com/igortice/build-with-team/blob/main/HOW-IT-WORKS.md) · [Português (Brasil)](https://github.com/igortice/build-with-team/blob/main/README.pt-BR.md)
+
+## When to use it
+
+Use the team when a feature needs clear acceptance criteria, a specialist such as a UX reviewer, or evidence for each requirement. The current session builds the feature. An optional acceptance agent checks the running local app.
+
+## Quick start
+
+In chat, send `/build-with-team setup` in Claude Code or `$build-with-team setup` in Codex. Inspect the proposed agents and checks before approving. Start a fresh session in a trusted Codex project or restart Claude Code when prompted.
+
+Use `show` to explore the visual workflow, `update` to adjust a role, `build` to request a feature and `retro` to propose changes based on past work.
+
+Route the user's request below and read only the chosen mode in `modes/` unless it calls another mode.
 
 ## The feature gate
 

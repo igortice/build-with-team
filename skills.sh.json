@@ -4,7 +4,7 @@
   "groupings": [
     {
       "title": "Build with Team",
-      "description": "For Claude Code and OpenAI Codex, install only build-with-team. One skill covers setup, show, update, build with parallel reviews and retro.",
+      "description": "Your AI development team for Claude Code and OpenAI Codex. Approve specs, review code and tests in parallel, and keep lessons from each approved retro. Install only build-with-team for all five modes.",
       "skills": ["build-with-team"]
     }
   ]

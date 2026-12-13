@@ -1,16 +1,15 @@
 # Build with Team no Claude Code e no OpenAI Codex
 
-[Apresentação e telas](README.md#português) · [Instalação e migração](#instalar) · [Permissões](#permissões-e-aceite) · [Testes](#testar-a-skill)
+[Apresentação e telas](README.pt-BR.md) · [English](HOW-IT-WORKS.md) · [Instalação e migração](#instalar) · [Permissões](#permissões-e-aceite) · [Testes](#testar-a-skill)
 
 O agente de especificação transforma seu pedido em critérios. Você os aprova antes da implementação e recebe o resultado de cada um no fim. A sessão que implementa é o builder. Outros agentes revisam o código e os testes em paralelo.
 
-```text
-feature → spec-writer → você aprova → builder → [código, testes, +lentes] → ESPERA TODOS
-                                         ▲                                        │
-                                         └──── algum CHANGES: volta (máx. 2) ◄────┤
-                                                                                  ▼ todos PASS
-                                                               você abre o MR ◄── resumo para você
-```
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/flow-mobile.svg">
+  <img src="assets/pt-BR/flow.svg" width="100%" alt="Fluxo do Fila Clara com revisão de UX, validação final e aceite opcionais.">
+</picture>
+
+No exemplo do Fila Clara, a lente de UX, a validação final e o aceite são opcionais. A sessão aguarda todos os revisores. Se algum pedir mudanças, a sessão tem até duas rodadas de correção.
 
 Se você incluir o agente de aceite, ele usa o aplicativo local depois da aprovação dos revisores e da validação final configurada. Uma falha observada volta para correção e nova revisão. O resumo identifica pendências antes da decisão de abrir o PR ou MR.
 
@@ -75,7 +74,7 @@ Digite os comandos da tabela no chat. Nos exemplos seguintes, troque o prefixo `
 1. `/build-with-team setup` (no Codex: `$build-with-team setup`). O setup é guiado:
    - você escolhe acompanhar pelo painel ou só pelo chat e autoriza o início da leitura do projeto.
    - mostra o que entendeu do projeto, pergunta o negócio (o que o produto é, as regras que nunca mudam e o que fica fora do escopo) e desenha o fluxo proposto. O negócio vai para o `negocio.md`, e o spec-writer confere cada spec contra ele;
-   - você escolhe as ferramentas, as lentes, os modelos, o builder, a validação (um comando para cada rodada e, se a suíte inteira for lenta, ela uma vez no fim), o "sempre parar" e a allowlist, um passo por vez, e o painel ganha um bloco a cada escolha para você ver o efeito;
+   - você escolhe as ferramentas, as lentes, os modelos, o builder, a validação (um comando rápido por rodada e, se configurada, a suíte completa antes da implementação e após a revisão, com novas execuções se houver ajustes), o "sempre parar" e a allowlist, um passo por vez, e o painel ganha um bloco a cada escolha para você ver o efeito;
    - no fim, mostra o rascunho completo (o fluxo e um cartão por agent). Ali você ainda pode pedir ajustes, como "o revisor-testes deve usar a skill X" ou "o builder sempre em Opus 5.5 high";
    - o rascunho é temporário. A instalação do time no projeto depende do seu "Aprovo". No Codex, confira o destino, os arquivos e as exclusões locais. A instalação pode pedir permissão para gravar em pastas protegidas. Depois da verificação, abra o time pelo painel e use uma sessão nova no projeto confiável para chamar os agentes.
    - depois de gravar, ele explica o ensaio do time, que é opcional e que você pede numa mensagem nova, porque os agents recém-gravados só valem a partir dela. Basta digitar `ensaio`. Num primeiro setup, em que `.claude/agents/` acabou de ser criado, ou no Codex, o pedido vem depois de reiniciar a sessão: `/build-with-team update ensaio` (no Codex, `$build-with-team update ensaio`).

@@ -9,7 +9,7 @@
 # O conferir-tudo.sh fica também, porque chama os três.
 set -eu
 
-VAI="skills README.md COMO-FUNCIONA.md LICENSE skills.sh.json assets scripts"
+VAI="skills README.md README.pt-BR.md HOW-IT-WORKS.md COMO-FUNCIONA.md LICENSE skills.sh.json assets scripts"
 FICA="scripts/comparar-modos.mjs scripts/conferir-traducao.mjs scripts/verificar-traducao.mjs scripts/conferir-tudo.sh"
 
 ORIGEM=$(git rev-parse --show-toplevel)
