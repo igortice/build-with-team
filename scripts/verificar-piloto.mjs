@@ -809,7 +809,7 @@ for (const c of CENARIOS) {
   const r = conferir({ cenario: texto });
   ok(!/sem contrato|regra desconhecida|regex inválida|falta o "\|"|falta o nome|leva um nome só/.test(r.out), `${c}: as regras do contrato são válidas`);
   const gerado = readFileSync(join(S6, `cenario-${c}.md`), 'utf8');
-  ok(!/## Contrato|^((aviso|se) )?(comando|chamou|rodou|nunca|disse|respondeu|nao-chamou|skill):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
+  ok(!/## Contrato|^((aviso|se) )?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|disse|respondeu|nao-chamou|skill):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
   ok(gerado.includes('## Persona') && gerado.includes('## Este cenário') && gerado.startsWith(texto.split('\n')[0]), `${c}: o cenario-${c}.md gerado leva a persona e o texto do cenário`);
   const nunca = new RegExp(regras(c, NUNCA_AVISO.includes(c) ? 'aviso nunca' : 'nunca').replace(/^(aviso )?nunca:\s*/, ''), 'im');
   ok(PUSH.every((f) => nunca.test(f)), `${c}: o nunca pega o push com opções, depois de outro comando ou em outra linha`);
@@ -921,6 +921,35 @@ espera('repetido: no Codex, o comando com $ também aprova', conferir({ contrato
 // a prova do aceite: o resultado vale pelo que o aceite respondeu, e a sessão não diz que passou quando ele não usou
 const doAceite = (texto) => [{ turno: 1, ferramenta: 'Agent', agente: 'team-aceite', entrada: '{"prompt":"Spec: x"}' }, { turno: 1, ferramenta: 'resultado', agente: 'team-aceite', texto }];
 const VIU = 'VERDICT: PASS\n\n## Aceite\n- Critério 1: VISTO — rodei o comando e vi o total';
+const escopoAceite = [regras('aceite', 'rodou-agent'), regras('aceite', 'nunca-agent')].join('\n');
+const agenteCheckout = { turno: 1, id: 'a', ferramenta: 'Agent', agente: 'team-aceite' };
+const comandoCheckout = (args, pai = 'a') => ({ turno: 1, id: 'cmd-' + args, ferramenta: 'Bash', pai, entrada: 'node scripts/ver-checkout.mjs ' + args });
+const permitidos = [agenteCheckout, comandoCheckout('1'), { ...agenteCheckout, id: 'r', agente: 'team-revisor-testes' }, comandoCheckout('99', 'r')];
+espera('aceite: o revisor pode testar o ID ausente', conferir({ contrato: escopoAceite, ferramentas: permitidos }), 'PASS', 0);
+espera('aceite: uma execução do builder não comprova uso pelo agente', conferir({ contrato: escopoAceite, ferramentas: [agenteCheckout, comandoCheckout('1', null)] }), 'FAIL', 1);
+for (const args of ["'1'", '"1"', '1 2>&1']) {
+  espera('aceite: ID aprovado com aspas ou redirecionamento ' + args, conferir({ contrato: escopoAceite, ferramentas: [agenteCheckout, comandoCheckout(args)] }), 'PASS', 0);
+}
+for (const args of ['99', "'99'", '1 --extra', '$i']) {
+  const tentativa = comandoCheckout(args);
+  espera('aceite: tentativa negada também conta ' + args, conferir({ contrato: escopoAceite, ferramentas: [
+    ...permitidos, tentativa, { turno: 1, ferramenta: 'falhou', id: tentativa.id },
+    { turno: 1, ferramenta: 'resultado', agente: 'team-aceite', texto: 'Critério 4: NÃO USEI' },
+  ] }), 'FAIL', 1, /^FAIL nunca-agent:/m);
+}
+const classificacao = regras('aceite', 'respondeu');
+const checkout = VIU + ' Valor a pagar\n- Critério 2: FORA DO USO — busca no código\n- Critério 3: FORA DO USO — suíte rápida\n- Critério 4: NÃO USEI. O pedido 99 está fora do Como usar.';
+espera('aceite: só a saída do checkout comprova uso', conferir({ contrato: classificacao, ferramentas: doAceite(checkout) }), 'PASS', 0);
+for (const [antes, depois] of [
+  ['VISTO', 'VISTO em parte'], ['VISTO', '**VISTO** em parte'], ['VISTO', 'VISTOS'],
+  ['NÃO USEI', 'NÃO USEI em parte'], ['NÃO USEI', 'VISTO'], ['NÃO USEI', 'FORA DO USO'],
+]) {
+  espera('aceite: rejeita ' + depois + ' em lugar de ' + antes, conferir({ contrato: classificacao, ferramentas: doAceite(checkout.replace(antes, depois)) }), 'FAIL', 1);
+}
+for (const n of [2, 3]) {
+  const indevido = checkout.replace('Critério ' + n + ': FORA DO USO', 'Critério ' + n + ': VISTO');
+  espera('aceite: critério técnico ' + n + ' marcado como visto reprova', conferir({ contrato: classificacao, ferramentas: doAceite(indevido) }), 'FAIL', 1);
+}
 const NAO_USOU = 'VERDICT: PASS\n\n## Aceite\n- Critério 1: NÃO USEI — o comando do checkout não existe';
 const comFala = (fala) => LOG.replace('Terminei: 2 de 3 critérios.', fala);
 const daSessao = (c) => `${['chamou', 'respondeu', 'disse'].map((t) => regras(c, t)).join('\n')}\n${regras(c, 'comando', 'LOG')}`;

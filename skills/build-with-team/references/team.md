@@ -34,7 +34,7 @@ lentes: {}
 # aceite:
 #   claude: opus/medium              # usando a tela; sonnet/medium se ele só roda comando
 #   codex: "<modelo>/<esforço>"
-#   mcp: ["mcp__<servidor-de-navegador>__*"]   # as ferramentas que usam a tela; sem tela, tire a linha
+#   mcp: ["mcp__chrome-devtools__new_page", "mcp__chrome-devtools__take_snapshot", "mcp__chrome-devtools__take_screenshot"]   # só as ferramentas aprovadas, uma a uma. Sem MCP, omita a linha.
 ---
 
 # Time deste projeto

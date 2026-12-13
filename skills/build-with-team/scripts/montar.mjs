@@ -113,6 +113,9 @@ export function validar(d) {
       if (!listaDeTextos(a.checa) || !a.checa.length) p.push(T.montar.validar.lenteSemCheca(nome));
     }
     // o aceite diz como usa o app: ligar, onde, a conta de teste e desligar, em palavras
+    if (a.tipo === 'aceite' && a.metodo !== undefined && !['comando', 'api', 'tela'].includes(a.metodo)) {
+      p.push(T.montar.validar.aceiteMetodo(nome));
+    }
     if (a.tipo === 'aceite' && (!listaDeTextos(a.como) || !a.como.length)) p.push(T.montar.validar.aceiteSemComo(nome));
   });
   // a ordem do team.md e o tipo que cada id tem
@@ -136,10 +139,41 @@ const FERRAMENTA = { claude: 'Claude', codex: 'Codex' };
 export const selo = (m, fs) => m[fs[0]];
 export const todos = (m, fs) => fs.map((f) => `${FERRAMENTA[f]} ${m[f]}`).join(' · ');
 
+// A página mostra o método previsto, nunca um resultado de execução. Nos times
+// anteriores a "metodo", só reconhecemos indicações explícitas da linha Tela.
+const computador = /^(?:Tela|Screen)\s*[:—–-]\s*(?:(?:Codex )?Computer Use|@Computer)\b/i;
+const rotuloTela = linha => linha.trim().replace(/^[-*+]\s+/, '').replace(/\*\*/g, '').replace(/\s+/g,' ');
+function confereTelaCodex(papel, agente) {
+  const blocos = secoes(papel, 2).filter(s => normal(s.titulo) === 'como usar');
+  const linhas = itens => itens.map(rotuloTela).filter(x => /^(?:Tela|Screen)\s*[:—–-]/i.test(x));
+  const gravadas = linhas(blocos.flatMap(s => s.linhas)), exibidas = linhas(agente.como);
+  if (![...gravadas,...exibidas].some(x => computador.test(x))) return true;
+  return blocos.length === 1 && gravadas.length === 1 && exibidas.length === 1 && gravadas[0] === exibidas[0]
+    && (agente.metodo === undefined || agente.metodo === 'tela');
+}
+
+export function metodoAceite(a) {
+  let metodo = a.metodo;
+  if (!metodo) {
+    const tela = (Array.isArray(a.como) ? a.como : []).filter(texto).map(rotuloTela).find(s => /^(?:tela|screen)\s*[:—–-]/i.test(s));
+    const valor = tela?.replace(/^\s*(?:tela|screen)\s*[:—–-]\s*/i, '') ?? '';
+    if (/^(?:api|http)\b/i.test(valor)) {
+      metodo = /\b(?:simulad[ao]|simulated|mock(?:ed)?|em memória|in[ -]memory)\b/i.test(valor) ? 'comando' : 'api';
+    } else if (computador.test(tela) || /^(?:(?:navegador|browser|chrome-devtools)\b|mcp__chrome-devtools__)/i.test(valor)) metodo = 'tela';
+    else if (/^(?:somente comando|por comando|não usa: confere por comando|command only|by command)\b/i.test(valor)) metodo = 'comando';
+  }
+  if (metodo === 'comando') return T.montar.modelo.aceite.comando;
+  if (metodo === 'api') return T.montar.modelo.aceite.api;
+  if (metodo === 'tela') return T.montar.modelo.aceite.tela;
+  return null;
+}
+
 export function montarModelo(d, gerado) {
   const b = d.builder, fs = d.ferramentas;
   const [spec, ...outros] = d.agents.map((a) => ({
-    id: a.id, tipo: a.tipo, titulo: a.titulo, sub: a.sub, modelo: selo(a.modelos, fs), modelos: todos(a.modelos, fs),
+    id: a.id, tipo: a.tipo, titulo: a.titulo,
+    sub: a.tipo === 'aceite' ? metodoAceite(a) ?? T.montar.modelo.aceite.criterio : a.sub,
+    modelo: selo(a.modelos, fs), modelos: todos(a.modelos, fs),
     papel: a.faz, ...(a.fala && { fala: a.fala }), cuida: a.cuida,
     ...(a.tipo === 'lente' && { quando: a.quando, checa: a.checa }),
     ...(a.tipo === 'aceite' && { como: a.como }),
@@ -171,7 +205,8 @@ export function montarModelo(d, gerado) {
         ...(vf.length ? [T.montar.modelo.builder.validarFinal(T.montar.modelo.lista(vf))] : []),
         T.montar.modelo.builder.semCommit,
       ],
-      exigido: b.exigido, validar: b.validar, validar_final: vf, sempre_parar: b.sempre_parar, base: b.base, allowlist: b.allowlist,
+      exigido: b.exigido, validar: b.validar, validar_final: vf, sempre_parar: b.sempre_parar, base: b.base,
+      ...(fs.includes('claude') && { allowlist: b.allowlist }),
     },
     ...revisores,
     {
@@ -197,7 +232,7 @@ export function montarModelo(d, gerado) {
   const rodam = revisores.filter((r) => !dormem.includes(r));
   const arestas = [
     ['voce', spec.id], [spec.id, 'aprova'], ['aprova', 'builder'], ...doBuilder, ...aoPass,
-    ...(aceite ? [['pass', 'aceite', T.montar.modelo.setas.sim], ['aceite', 'resumo', T.montar.modelo.setas.viuFuncionando]] : [['pass', 'resumo', T.montar.modelo.setas.sim]]),
+    ...(aceite ? [['pass', 'aceite', T.montar.modelo.setas.sim], ['aceite', 'resumo', T.montar.modelo.setas.resultadoAceite]] : [['pass', 'resumo', T.montar.modelo.setas.sim]]),
     ['pass', 'builder', T.montar.modelo.setas.nao, 'loop'],
     ...(aceite ? [['aceite', 'builder', T.montar.modelo.setas.faltou, 'loop']] : []),
   ];
@@ -220,7 +255,7 @@ export function montarModelo(d, gerado) {
           : T.montar.modelo.simulacao.revisores,
     },
     { nos: ['pass'], via: rodam.map((r) => [r.id, 'pass']), txt: vf.length ? T.montar.modelo.simulacao.passComFinal(T.montar.modelo.lista(vf)) : T.montar.modelo.simulacao.pass },
-    ...(aceite ? [{ nos: ['aceite'], via: [['pass', 'aceite']], txt: T.montar.modelo.simulacao.aceite }] : []),
+    ...(aceite ? [{ nos: ['aceite'], via: [['pass', 'aceite']], txt: T.montar.modelo.simulacao.aceite(aceite.sub) }] : []),
     { nos: ['resumo'], via: [[aceite ? 'aceite' : 'pass', 'resumo']], txt: aceite ? T.montar.modelo.simulacao.resumoComAceite : T.montar.modelo.simulacao.resumo },
   ];
   // o topo mostra cada fato numa etiqueta com ícone
@@ -375,6 +410,88 @@ function faltaNaBase(id, texto, base) {
   return problemas;
 }
 
+// O adaptador gerado por adaptadores.md é uma tabela plana com campos de texto.
+// Só aceitamos esse formato. Uma linha desconhecida não pode esconder uma chave repetida
+// e o conteúdo literal de developer_instructions nunca vira configuração.
+function lerAdaptadorCodex(toml) {
+  const campos = Object.create(null);
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(toml)) return null;
+  const linhas = toml.split('\n');
+  for (let i = 0; i < linhas.length; i++) {
+    const linha = linhas[i].replace(/^[ \t]+|[ \t]+$/g, '');
+    if (!linha || linha.startsWith('#')) continue;
+    const par = linha.match(/^([\w-]+)[ \t]*=[ \t]*(.*)$/);
+    if (!par || Object.hasOwn(campos, par[1])) return null;
+    const [, chave, valor] = par;
+    if (chave === 'developer_instructions') {
+      if (!valor.startsWith("'''")) return null;
+      const partes = [];
+      let trecho = valor.slice(3);
+      while (!trecho.includes("'''")) {
+        partes.push(trecho);
+        if (++i === linhas.length) return null;
+        trecho = linhas[i];
+      }
+      const fim = trecho.indexOf("'''");
+      if (!/^[ \t]*(?:#.*)?$/.test(trecho.slice(fim + 3))) return null;
+      partes.push(trecho.slice(0, fim));
+      campos[chave] = partes.join('\n').trim();
+    } else {
+      const literal = valor.match(/^(?:"((?:[^"\\]|\\["\\btnfr]|\\u(?![dD][89a-fA-F])[\da-fA-F]{4})*)"|'([^']*)')[ \t]*(?:#.*)?$/);
+      if (!literal) return null;
+      campos[chave] = literal[2] ?? JSON.parse('"' + literal[1] + '"');
+    }
+  }
+  return campos;
+}
+
+// No cabeçalho do molde, os papéis usam uma linha com chaves e as lentes e o aceite
+// usam blocos indentados. O nome da lente no cabeçalho não tem o prefixo "lente-".
+function modelosCodex(cabecalho) {
+  const mapa = new Map();
+  let secao, id, recuo;
+  for (const linha of cabecalho.split('\n')) {
+    const m = linha.match(/^( *)([\w-]+):[ \t]*(.*)$/);
+    if (!m) continue;
+    const [, espacos, chave, valor] = m;
+    if (!espacos) {
+      secao = chave;
+      id = secao === 'aceite' ? 'aceite' : null;
+      recuo = null;
+    } else if (secao === 'papeis' || secao === 'lentes') {
+      recuo ??= espacos.length;
+      if (espacos.length === recuo) id = (secao === 'lentes' ? 'lente-' : '') + chave;
+    }
+    if (!id) continue;
+    const campo = chave === 'codex' ? valor : valor.split('#')[0].match(/(?:^|[,{])\s*codex:\s*([^,}]+)/)?.[1];
+    if (campo !== undefined) mapa.set(id, campo.split('#')[0].trim().replace(/^(['"])(.*)\1$/, '$2'));
+  }
+  return mapa;
+}
+
+function conferirCodex(arquivo, fonte, id, papel, modelo, exibido) {
+  const c = lerAdaptadorCodex(fonte);
+  if (!c) return [T.montar.conferir.codexFormato(arquivo)];
+  const erros = [];
+  if (!c.developer_instructions) erros.push(T.montar.conferir.codexSemPrompt(arquivo));
+  else if (c.developer_instructions !== papel) erros.push(T.montar.conferir.agentVelho(arquivo, id));
+  if (exibido === undefined) return erros; // adaptador remanescente num time só Claude
+  const nome = 'team_' + id.replaceAll('-', '_');
+  const registro = (v) => v?.trim().match(/^(.+?)\s*[·/]\s*([\w-]+)$/);
+  const esperado = registro(modelo ?? exibido);
+  const diferente = (campo) => erros.push(T.montar.conferir.codexCampo(arquivo, campo));
+  if (c.name !== nome) diferente('name');
+  if (!texto(c.description)) diferente('description');
+  if (!texto(c.model) || c.model !== esperado?.[1]) diferente('model');
+  if (!['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(c.model_reasoning_effort)
+      || c.model_reasoning_effort !== esperado?.[2]) diferente('model_reasoning_effort');
+  const painel = registro(exibido);
+  if (modelo !== undefined && (painel?.[1] !== esperado?.[1] || painel?.[2] !== esperado?.[2])) {
+    erros.push(T.montar.conferir.codexPainel(id));
+  }
+  return erros;
+}
+
 // só monta quando é chamado direto; o passo.mjs do setup importa daqui a validação e as partes
 function main() {
   const conferir = process.argv.includes('--conferir'), time = process.argv.slice(2).find((a) => !a.startsWith('--'));
@@ -427,15 +544,33 @@ function main() {
     const raiz = resolve(time, '..', '..');
     // compara sem depender do fim de linha (\r\n num checkout do Windows)
     const ler = (f) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+    const configurados = modelosCodex(cabecalho);
+    const ferramentas = cabecalho.match(/^ferramentas:[ \t]*\[([^\]\n]*)\]/m)?.[1];
+    const codexNoMd = ferramentas?.split(',').some((f) => f.trim().replace(/['"]/g, '') === 'codex');
+    const codexNoJson = dados.ferramentas.includes('codex');
+    if (codexNoMd !== undefined && codexNoMd !== codexNoJson) fora.push(T.montar.conferir.codexFerramentas);
+    const comCodex = codexNoJson || codexNoMd;
+    const porId = new Map(dados.agents.map((a) => [a.id, a]));
     for (const id of ids) {
       const papel = ler(join(time, `${id}.md`)).trim();
+      if (comCodex && id === 'aceite' && porId.has(id) && !confereTelaCodex(papel, porId.get(id))) {
+        fora.push(T.montar.conferir.codexTela);
+      }
       const claude = `.claude/agents/team-${id}.md`, codex = `.codex/agents/team_${id.replace(/-/g, '_')}.toml`;
       if (existsSync(join(raiz, claude)) && ler(join(raiz, claude)).replace(/^---\n[\s\S]*?\n---(\n|$)/, '').trim() !== papel) fora.push(T.montar.conferir.agentVelho(claude, id));
-      if (existsSync(join(raiz, codex))) {
-        const prompt = ler(join(raiz, codex)).match(/developer_instructions\s*=\s*'''\n?([\s\S]*?)'''/)?.[1];
-        if (prompt === undefined) fora.push(T.montar.conferir.codexSemPrompt(codex));
-        else if (prompt.trim() !== papel) fora.push(T.montar.conferir.agentVelho(codex, id));
+      const arquivo = join(raiz, codex);
+      if (!existsSync(arquivo)) {
+        if (comCodex) fora.push(T.montar.conferir.codexAusente(codex));
+        continue;
       }
+      if (!lstatSync(arquivo).isFile()) {
+        fora.push(T.montar.conferir.codexFormato(codex));
+        continue;
+      }
+      const modelo = configurados.get(id);
+      if (comCodex && !modelo) fora.push(T.montar.conferir.codexSemModelo(id));
+      const exibido = porId.get(id)?.modelos.codex;
+      fora.push(...conferirCodex(codex, ler(arquivo), id, papel, modelo, exibido));
     }
     const moldes = join(REF, 'papeis.md');
     const molde = existsSync(moldes) ? ler(moldes) : null, atual = Number(molde?.match(/Molde dos papéis \(v(\d+)\)/)?.[1]);

@@ -23,9 +23,9 @@ Find the team as in "Find the team", in the common procedure.
 
 ## The setup page
 
-In Create, the visual does not go to the chat: it goes to a page, opened in the tool's own browser, with the screen split. The page gains one block per step, and the earlier steps stay above, with the user's answer. The page is assembled by [passo.mjs](../scripts/passo.mjs), from a draft that you fill in as you go.
+In Create, the visual does not go to the chat: it goes to a page, opened in the tool's own browser, with the screen split. The page gains one block per step, and the earlier steps stay above, with the user's answer. The page is assembled by [passo.mjs](../scripts/passo.mjs), from a draft that you fill in as you go. In Codex follow [the Codex procedure](../references/codex.md) for the private draft, automatic refresh and verified installation instead of the generic paths and manual reload below.
 
-- **Where it lives:** in `<git-dir>/build-with-team/` (`git rev-parse --absolute-git-dir`), inside the project folder and out of git. In a worktree, the `git-dir` is in the main worktree, outside the session's folder, and the panel would not run the page: the page then lives in `<worktree>/.build-with-team/`, which the script puts in the local exclude. The script chooses by itself; the path appears in the script's output. That folder holds `rascunho.json`, which you write, and `setup.html` and `historico.json`, which the script writes. When the opening belongs to another mode, the script keeps the previous page's history as `historico-setup.json`, and the previous page stays as it was.
+- **Where it lives:** in Codex use the private directory and [live panel](../references/codex.md#open-the-panel-once) for this entire mode. In Claude use `<git-dir>/build-with-team/` (`git rev-parse --absolute-git-dir`), inside the project folder and out of git. In a worktree, the `git-dir` is in the main worktree, outside the session's folder, and the panel would not run the page: the page then lives in `<worktree>/.build-with-team/`, which the script puts in the local exclude. The script chooses by itself; the path appears in the script's output. That folder holds `rascunho.json`, which you write, and `setup.html` and `historico.json`, which the script writes. When the opening belongs to another mode, the script keeps the previous page's history as `historico-setup.json`, and the previous page stays as it was.
 - **The draft:** `team.json` for the team, in the format of [dados.md](../references/dados.md), filled in bit by bit, plus five setup fields:
   - `entendi`: `{"stack", "valida", "critico"}`, one line each, from 2a;
   - `fora`: the lenses left out, one sentence each, with the name and the reason, such as `"dados: há só uma migration"`, from 2c;
@@ -43,8 +43,8 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
 - **At each step:**
   1. update the draft;
   2. save what the user answered to the previous step, as text, in `resposta.txt`, in the same folder as the draft. Never put the answer on the command line: in the shell, a stretch between backticks or a `$(...)` in the answer would be executed. With no answer, as in the opening, do not save the file;
-  3. run, at the project root, `node <pasta desta skill>/scripts/passo.mjs <passo>`. The script takes the answer to the history and deletes `resposta.txt`;
-  4. reload the page: in Claude desktop, open again in the browser panel the `file://` of the path the script printed (in a regular repository, `<git-dir absoluto>/build-with-team/setup.html`); in the Codex app, in its browser. If the tool's browser refuses the `file://` (Codex's may accept only `http` and `https`), follow "No browser in the tool", below.
+  3. In Codex use `node "$S/codex.mjs" painel "$D"` for the opening and the private-directory step command for later steps. In Claude run, at the project root, `node <pasta desta skill>/scripts/passo.mjs <passo>`. The script takes the answer to the history and deletes `resposta.txt`;
+  4. In Codex have the authorized operator verify the same tab refreshed automatically. In Claude desktop reopen the printed `file://` path in the browser panel. If Claude refuses the file, follow "No browser in Claude" below.
 
   The steps are:
   - `abertura` (0), which resets the history;
@@ -55,9 +55,9 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
   - `gravado` (6);
   - `ensaio` (7), optional: the scoreboard of the team rehearsal, and again with the decision on the adjustments.
 
-  `refazer` redraws the current step after a fix in the draft, and carries no answer. If the script warns that the page went over ~300 KB, the panel may not open the page: open the page with `open`/`xdg-open` and tell the user so.
+  `refazer` redraws the current step after a fix in the draft, and carries no answer. In Claude, if the script warns that the page went over ~300 KB, the panel may not open the page: open the page with `open`/`xdg-open` and tell the user so.
 - **In the chat:** the question stays on a card. Before the card, a single line says what changed on the page, such as "No painel ao lado: as lentes que você escolheu ficaram no fluxo". The question cites the page by the card's name, such as "É o cartão amarelo Validar, no painel". Do not draw the flow or the cards in the chat.
-- **No browser in the tool:** open the page once with `open` (macOS) or `xdg-open` (Linux) and ask the user to reload the page at each step.
+- **No browser in Claude:** open the page once with `open` (macOS) or `xdg-open` (Linux) and ask the user to reload the page at each step.
 - **Without Node:** show in the chat, as in "Show the flow", in the common procedure.
 - **When saving:** `TIME/negocio.md` comes from the `negocio` field, through the [business template](../references/negocio.md). `TIME/team.json` is the final draft without `entendi`, `fora`, `perguntar_base`, `atalho`, `negocio` and the `proposta` of each agent.
 - **At the end:** the `gravado` step adds, right after Gravado, the item "Ver o time no show". That item's button opens the team's show right there, in a frame on the page. So, with the page, do not open `team.html` with `open`. The rehearsal, if there is one, comes after that item.
@@ -78,9 +78,9 @@ Ask on a card:
 - "Fazer tudo só no chat": the flow and the cards come as text, as in "Show the flow", in the common procedure;
 - "Não agora": stop without reading or saving anything.
 
-**With the yes,** save the draft, run the `abertura` step and open the page (see "The setup page"). At the top, the page says how the setup works and shows the stages. Ask on a card: "Está vendo o painel ao lado, com 'Como funciona' e as 5 etapas?":
+**With the yes,** save the draft. In Codex run the [live panel](../references/codex.md#open-the-panel-once) immediately and verify the page or continue in chat if blocked. In Claude run `abertura` and open the page (see "The setup page"). At the top, the page says how the setup works and shows the stages. Ask on a card: "Está vendo o painel ao lado, com 'Como funciona' e as 5 etapas?":
 - "Sim, começar (Recomendado)";
-- "Não abriu": try `open`/`xdg-open`. If the page does not open that way either, go on only in the chat.
+- "Não abriu": in Codex follow the panel recovery procedure. In Claude try `open`/`xdg-open`. If the page does not open that way either, go on only in the chat.
 
 The stages, the same as on the page:
 1. **Ler o projeto** (passo 1): stack, testes e riscos, só lendo.
@@ -95,7 +95,7 @@ Done when: the user said they see the panel and chose "Sim, começar", or chose 
 
 ### 1. Explore, only reading
 
-With the page, first run the `ler` step and reload the panel.
+With the page, first run the `ler` step. Check the automatic refresh in Codex or reload in Claude.
 
 Gather each item with the evidence (the path):
 - **Project and core roles:** everything that "Input for each role", in the common procedure, asks for.
@@ -201,7 +201,7 @@ Done when: the user knows how to ask for the rehearsal, or the rehearsal ended a
 
 ### 8. Close
 
-- Say what was saved and where. Offer the rehearsal in one line, as in step 7, and, in a team with an acceptance agent, the acceptance proof. With the page, say in one line that the team's show is in the panel, right after Gravado, in the "Abrir o show" button; only in the chat, say that `.agents/team/team.html` opened in the browser, with the path. To open the show again later, there is `/build-with-team show` (in Codex, `$build-with-team show`). Do not show again the team the user just approved in the final draft.
+- Say what was saved and where. Offer the rehearsal in one line, as in step 7, and, in a team with an acceptance agent, the acceptance proof. With the page, say in one line that the team's show is in the panel, right after Gravado, in the "Abrir o show" button; in chat-only mode give the verified path to `.agents/team/team.html`. Only report an open page if the operator confirmed it. To open the show again later, there is `/build-with-team show` (in Codex, `$build-with-team show`). Do not show again the team the user just approved in the final draft.
 - Follow "Restart", in the common procedure.
 - Explain the usage:
   - `/build-with-team <feature>` runs the loop;

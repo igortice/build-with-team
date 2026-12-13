@@ -18,7 +18,7 @@ The retro shows what happened, the proposals and the team on a page in the side 
 - the panel's limits;
 - "só no chat" when the person chooses it, or without Node.
 
-The script is the same [passo.mjs](../scripts/passo.mjs), with `--skill retro` in the opening, and the page lives in `<git-dir>/build-with-team/retro.html` (in a worktree, in `<worktree>/.build-with-team/`; see "Where it lives", in the setup page section).
+The script is the same [passo.mjs](../scripts/passo.mjs), with `--skill retro` in the opening, and the page lives in `<git-dir>/build-with-team/retro.html` (in a worktree, in `<worktree>/.build-with-team/`; see "Where it lives", in the setup page section). In Codex use the private directory and automatic panel in [the Codex procedure](../references/codex.md) instead. Read the merged history there before counting features.
 
 - **The draft starts as a copy of `TIME/team.json`, up to date with the team's files, plus the `negocio` field, read from `TIME/negocio.md`, if that file exists** (`{"produto", "regras", "fora_do_escopo"}`, as in the [business template](../references/negocio.md)). That way, today's business is also the reference for "novo" and "sai". Before making the copy, run `node <pasta desta skill>/scripts/montar.mjs <TIME> --conferir`, which saves nothing: the script flags a `team.json` older than some file of the team, or with agents different from the roles, and the agents that do not carry today's role, as after a hand edit. If `team.json` is old, write it again from `team.md` and the roles, as in step 2 of the show, and check again. The old agents are remade on saving. This is the "time de hoje", and the script marks everything that changes relative to that team. In an agent that changes, the new rule carries "· novo" and the rule that leaves appears struck through, with the "Regras e evidências" block already open.
 - **The retro's fields in the draft:**
@@ -47,14 +47,14 @@ The script is the same [passo.mjs](../scripts/passo.mjs), with `--skill retro` i
   - `negocio` (5), only when a chosen proposal changes `negocio.md`, with the `negocio` field already changed;
   - `rascunho` (5), with the chosen changes already in the draft and the `escolhidas`, again at each adjustment;
   - `gravado` (6), which adds the item "Ver o time no show". With the page, do not open `team.html` with `open`.
-- **With no candidate at all,** go from `propostas` straight to `gravado`, if the user wants to note the retro.
+- **With no candidate at all,** go from `propostas` straight to `gravado`, if the user wants to note the retro. In Codex, record just the entry as described in the Codex procedure and stop before `gravado`.
 
 `refazer` redraws the current step after a fix in the draft.
 
 ## 1. Find the team and the period
 
 - Find the team as in "Find the team", in the common procedure. With no team, tell the user to run `/build-with-team setup` (in Codex, `$build-with-team setup`) and stop. With a team in the old format, tell the user to run `/build-with-team update` first (in Codex, `$build-with-team update`) and stop.
-- With the page, start with the welcome, as in step 0 of the setup, but with the 5 stages from here and without promising a number of questions, a number that depends on the proposals. Then save the draft (the copy of `TIME/team.json` plus the `negocio`, as in "The draft starts…") and run the `abertura` step. If, before the opening, the page folder already had a build-with-team page (`setup.html`, `update.html` or `retro.html`), the panel already worked before: skip the card "Está vendo o painel ao lado…?". Only in the chat, follow "Opening", in the common procedure. The stages:
+- With the page, start with the welcome, as in step 0 of the setup, but with the 5 stages from here and without promising a number of questions, a number that depends on the proposals. Then save the draft (the copy of `TIME/team.json` plus the `negocio`, as in "The draft starts…") and start the [live panel](../references/codex.md#open-the-panel-once) in Codex, or run `abertura` in Claude. Verify the current page in Codex even if a previous one worked. In Claude only, if the page folder already had a build-with-team page (`setup.html`, `update.html` or `retro.html`) before the opening, skip the card "Está vendo o painel ao lado…?". Only in the chat, follow "Opening", in the common procedure. The stages:
   1. **Ler o que aconteceu** (passos 1 e 2): o histórico do laço, a sessão e o que mudou no projeto, só lendo.
   2. **Propor mudanças** (passo 3): por agent, cada uma com a evidência.
   3. **Você escolhe** (passo 4): quais mudanças entram.
@@ -68,6 +68,7 @@ Done when: the user chose to start, the team was read and the period is defined.
 ## 2. Gather, only reading
 
 - **History:** the `## AAAA-MM-DD HH:MM · <spec>` entries that come after the last `## Retro` mark in the file, or, with a date in the text that comes after the mode's word, the entries from then until now. Each entry carries how the feature ended, the rounds, each role's verdict per round, the findings with each finding's round, the disputes with the role and who won, the spec's fixes, the business conflict and the decision (the `negócio:` line), the loosenings and the decision (the `afrouxamentos:` line), whether the builder was different from `team.md`, the time and the number of reviewers of each round with the size of the change (the `tempo:` line), what the acceptance agent answered and how long it took (the `aceite:` line, only in a team that has one), what changed after the summary and whether it was a defeito que passou or a pedido novo (the `depois do resumo:` line, only when there was an adjustment) and the changed files.
+  - **Assisted screen checks in Codex:** read `tela assistida:` alongside `aceite:`. A deliberately delegated check with current evidence is not a repeated failure of Como usar. Count an assisted mismatch as a finding, attributed to the operator. Keep any genuinely unverified criteria visible. Neither entry grants the agent direct screen access.
   - **To compare, from any date:** the findings of the older entries, to know whether a finding from this period had already appeared in another feature (the repeated finding, from step 3), and the `sugerido fora do time:` and `recusado:` lines of all the `## Retro` marks, including the ones that fall within the period, to know what was already suggested and what was already refused.
   - **The feature count:** a feature is a spec. Count by the `## AAAA-MM-DD` entries, without the `## Retro` marks, and count only once the entries of the same spec, such as a work resumed or done in parts. The same spec is the same file path, not counting what comes after that path on the line; a `-2` in the name is another feature.
 - **Session:** by default, this conversation. If the text that comes after the mode's word is the path of a session (a Claude `.jsonl`, in `~/.claude/projects/`, or a Codex one, in `~/.codex/sessions/`), read in that session only what the user wrote, without the tool results. Look for the user's corrections ("não, faz assim"), requests to redo and decisions about findings.
@@ -143,7 +144,7 @@ Done when: the user chose "Aprovo" after seeing the latest version of the comple
 
 ## 6. Save
 
-Follow "Save and check", in the common procedure. In the same "Aprovo", append to the end of `TIME/historico.md` (create the file if it does not exist):
+Follow "Save and check", in the common procedure. For every new retro mark, including a history-only retro, follow [History timestamps](../references/comum.md#history-timestamps) with `historico.mjs retro`. In the same "Aprovo", append to the end of `TIME/historico.md` (create the file if it does not exist):
 
 ```markdown
 ## Retro AAAA-MM-DD HH:MM
@@ -155,6 +156,6 @@ Follow "Save and check", in the common procedure. In the same "Aprovo", append t
 
 **With no candidate at all:** ask on a card "Anotar a retro sem mudanças (Recomendado)" or "Não anotar". With the ok, save only the mark, without "Save and check". Then stop.
 
-Then say what was saved. With the page, run the `gravado` step and say in one line that the team's show is at the end of the panel, in the "Abrir o show" button. Only in the chat, say that `.agents/team/team.html` opened in the browser, with the path. To open the show again later, there is `/build-with-team show` (in Codex, `$build-with-team show`). Do not show again the team the user just approved, and follow "Restart", in the common procedure. If there was a spec suggestion, show the command for each suggestion, already with that suggestion's text, ready for the user to paste: `/build-with-team build <sugestão>` (in Codex, `$build-with-team build <sugestão>`). The retro never calls the loop: the loop only starts through the feature gate of the [entry point](../SKILL.md). A suggestion that is the user's to do, outside the project, goes without a command.
+Then say what was saved. With the page, run the `gravado` step and say in one line that the team's show is at the end of the panel, in the "Abrir o show" button. In chat-only mode give the verified path to `.agents/team/team.html`. Only report an open page if the operator confirmed it. To open the show again later, there is `/build-with-team show` (in Codex, `$build-with-team show`). Do not show again the team the user just approved, and follow "Restart", in the common procedure. If there was a spec suggestion, show the command for each suggestion, already with that suggestion's text, ready for the user to paste: `/build-with-team build <sugestão>` (in Codex, `$build-with-team build <sugestão>`). The retro never calls the loop: the loop only starts through the feature gate of the [entry point](../SKILL.md). A suggestion that is the user's to do, outside the project, goes without a command.
 
 Done when: the checks of "Save and check" pass, the retro's mark is in the history and the user knows what was saved. With no candidate at all: the mark was saved, or the user chose not to note the retro.

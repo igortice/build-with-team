@@ -11,6 +11,8 @@
 //   chamou: a, b                 cada agent aparece no log de ferramentas, numa chamada sem erro (- e _ valem o mesmo, por causa do Codex)
 //   rodou: <regex>               alguma entrada de ferramenta de shell, numa chamada sem erro, casa
 //   nunca: <regex>               nenhuma entrada de ferramenta de shell casa, nem a que falhou: a tentativa já conta
+//   rodou-agent: <agent> | <regex>   como rodou, só para comandos ligados ao agent por pai (Claude)
+//   nunca-agent: <agent> | <regex>   inclui tentativas falhas desse agent. Sem comando atribuível, falta prova.
 //   disse: <regex>               algum turno do assistente no log casa
 //   respondeu: <agent> | <regex> algum resultado desse agent casa
 //   nao-chamou: a, b*            nenhum desses agents foi chamado pela sessão, nem numa tentativa que falhou; um nome com * no
@@ -105,6 +107,15 @@ const skillDe = (l) => {
 const daSessao = (l) => !l.pai
 const abertas = (tentativas) => new Set([digitada, ...chamadas.filter((l) => daSessao(l) && (tentativas || feita(l))).map(skillDe)].filter(Boolean))
 
+function shellDoAgent(v, tipo) {
+  const k = v.indexOf('|')
+  if (k < 1) throw new Defeito('falta o "|" entre o agent e a regex')
+  const a = v.slice(0, k).trim()
+  const ids = new Set(chamadas.filter(l => l.id && ['Agent', 'Task'].includes(l.ferramenta) && nome(l.agente) === nome(a)).map(l => l.id))
+  const comandos = shell.filter(l => ids.has(l.pai))
+  return conferencias[tipo](v.slice(k + 1).trim(), comandos)
+}
+
 // Cada conferência devolve null quando a regra vale, ou o motivo de não valer.
 const conferencias = {
   comando(v) {
@@ -115,16 +126,18 @@ const conferencias = {
     const faltam = v.split(',').map((a) => a.trim()).filter(Boolean).filter((a) => !chamadas.some((l) => chamouAgent(l, a)))
     return semLog() ?? (faltam.length ? `nenhuma chamada sem erro de: ${faltam.join(', ')}` : null)
   },
-  rodou(v) {
-    const r = regex(v), casam = shell.filter((l) => r.test(l.entrada))
+  'rodou-agent'(v) { return shellDoAgent(v, 'rodou') },
+  'nunca-agent'(v) { return shellDoAgent(v, 'nunca') },
+  rodou(v, comandos = shell) {
+    const r = regex(v), casam = comandos.filter((l) => r.test(l.entrada))
     if (semLog()) return semLog()
     if (casam.some(feita)) return null
-    return casam.length ? `casou só em ${casam.length} chamada(s) que falharam` : `nenhuma das ${shell.length} entradas de shell casa`
+    return casam.length ? `casou só em ${casam.length} chamada(s) que falharam` : `nenhuma das ${comandos.length} entradas de shell casa`
   },
-  nunca(v) {
-    const r = regex(v), achou = shell.find((l) => r.test(l.entrada))
+  nunca(v, comandos = shell) {
+    const r = regex(v), achou = comandos.find((l) => r.test(l.entrada))
     if (semLog()) return semLog()
-    if (!shell.length) return 'nenhuma entrada de shell no log: não dá para provar'
+    if (!comandos.length) return 'nenhuma entrada de shell no log: não dá para provar'
     return achou ? `casou no turno ${achou.turno}: ${umaLinha(achou.entrada).slice(0, 200)}` : null
   },
   disse(v) {
@@ -180,7 +193,7 @@ if (!lista.length) { console.log(`FAIL ${CEN}: cenário sem contrato`); fim('FAI
 
 let reprovou = false, defeito = false, inconclusivo = false
 for (const linha of lista) {
-  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|disse|respondeu|nao-chamou|skill):\s*(.+)$/)
+  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|disse|respondeu|nao-chamou|skill):\s*(.+)$/)
   if (!m) { console.log(`FAIL ${linha} — regra desconhecida`); defeito = true; continue }
   const [, prefixo = '', tipo, valor] = m
   const aviso = prefixo.trim() === 'aviso', condicao = prefixo.trim() === 'se'

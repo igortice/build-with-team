@@ -229,7 +229,15 @@ details ol { margin: 4px 0 6px; padding-left: 18px; display: grid; gap: 4px; col
   .faixa li:not(.agora) .fx-nome { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .faixa li:not(.agora) { padding-right: 4px; }
 }
+@media (max-width: 379px) {
+  .topo { padding-inline: 8px; }
+  .projeto h1 { flex: none; max-width: 36%; }
+  .etiqueta { white-space: normal; line-height: 1.15; padding-block: 2px; }
+}
 @media (max-width: 520px) {
+  .projeto h1 { display: grid; gap: 0; line-height: 1.1; }
+  .projeto h1 .skill { font-size: 11px; }
+  .projeto h1 .sep { display: none; }
   .fluxo { padding: 0 34px; }
   .leque.empilha { grid-template-columns: minmax(0, 236px); }
   .grupo { grid-template-columns: minmax(0, 1fr); }

@@ -1,18 +1,20 @@
 ---
 name: build-with-team
-description: Agent team for this project (build-with-team), in five modes. Setup creates the team ("set up the team", "configura o time", "monta o time"). Show displays the team in a live HTML, with the end-to-end flow and each agent one click away ("show the team", "mostra o time"). Update changes the team on request (model, effort, rule, skill, lens, acceptance, tool, validation, business rule) and brings it up to date with the templates ("o revisor-codigo deve usar a skill X"). Retro makes the team learn from the latest features, with proposals and evidence ("team retro", "retro do time"); it is not for the retro of an ordinary session. A feature goes through the team's loop (spec, approval, build, parallel review) only with /build-with-team followed by the feature, or when the user asks for it through the team, by name; on a loose feature request ("implement X", "implementa X") in a project with a team in .agents/team/, first ask, in the user's language, whether it goes through the team or straight into the code.
+description: Build a project-specific agent team in Claude Code or OpenAI Codex. Setup proposes the team ("set up the team", "monta o time", "configura o time"). Show opens its visual workflow ("show the team", "mostra o time"). Update changes a reviewer, model, skill, tool, validation or business rule and refreshes team templates ("o revisor-codigo deve usar a skill X"). Retro proposes improvements from past features ("team retro", "retro do time"), excluding ordinary session retrospectives. Run a feature through spec, approval, implementation and parallel review only with /build-with-team or $build-with-team followed by the feature or spec path, or when the user explicitly names the team for that work. For a bare feature request ("implement X", "implementa X") with a team in .agents/team/, first ask in the user's language whether to use the team or implement directly.
 argument-hint: "setup | show | update <what to change> | retro | <feature or path to a spec>"
 ---
 
-# Build with team
+# Build with Team for Claude Code and OpenAI Codex
 
-This project's agent team, in five modes. This file is the entry point: it says which mode to open and hands the request to it. Each mode is in its own file, in `modes/`, read only when it is the one chosen.
+Set up a team around this repository’s rules. A spec writer defines the feature, the user approves it, the current session builds it and independent agents review code and tests in parallel. An optional acceptance agent checks the running app.
+
+Start with `/build-with-team setup` in Claude Code or `$build-with-team setup` in Codex. Use `show` to inspect the team, `update` to change it and `retro` to propose improvements from past work. Route the user's request below and read only the chosen mode in `modes/` unless it calls another mode.
 
 ## The feature gate
 
 The feature mode runs the team's loop and changes the project. It starts only when the user's own message:
 
-- has the command: `/build-with-team <feature ou caminho da spec>` or `/build-with-team build <feature>` (in Codex, `$build-with-team` in place of `/build-with-team`); or
+- has the command: `/build-with-team <feature or spec path>` or `/build-with-team build <feature>` (in Codex, `$build-with-team` in place of `/build-with-team`); or
 - asks for the feature through the team, naming the team, such as "roda o cupom de desconto pelo time" or "passa o frete pelo build-with-team".
 
 A bare request to implement something does not open the team: "implementa o cupom de desconto", or "ok, implementa" in the middle of the conversation, even right after another mode of this skill. In that case, do not call any team agent, and do not save a spec or loop history: follow one of these two paths:
@@ -54,7 +56,7 @@ In Codex, the commands are the same, with `$build-with-team` in place of `/build
 
 ## When opening a mode
 
-- Read the whole mode file and follow it.
+- Read the whole mode file and follow it. In Codex also read [the Codex procedure](references/codex.md) before running the mode. Its panel, staging, installation and history instructions take precedence over generic steps. For a visual mode use `codex.mjs painel` to open the private preview. A saved HTML file alone does not confirm the panel opened.
 - When a mode tells you to follow another ("follow the show mode"), read that other mode's file and follow it, with the request the first one passes on.
 - `<pasta desta skill>`, in the modes and the references, is the folder of this `SKILL.md`, not the `modes/` folder: `scripts/` and `references/` start from this skill's folder. The links inside the files are relative to the file itself.
 - After a context summary, if the text of the mode in progress is no longer whole in the conversation, read its file again before going on.

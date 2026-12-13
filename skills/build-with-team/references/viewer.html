@@ -744,7 +744,9 @@ function PainelAgent({ id, aberto, onFechar, onIr }) {
           ${builder && html`<${Fragment}>
             <dt>${VISUAL.painel.exigido}</dt><dd>${n.exigido ? VISUAL.painel.eExigido : VISUAL.painel.naoExigido}</dd>
             <dt>${VISUAL.painel.base}</dt><dd><code>${n.base}</code></dd>
-            <dt>${VISUAL.painel.allowlist}</dt><dd>${n.allowlist ? VISUAL.painel.sim : VISUAL.painel.nao}</dd>
+            ${n.allowlist !== undefined && html`<${Fragment}>
+              <dt>${VISUAL.painel.allowlist}</dt><dd>${n.allowlist ? VISUAL.painel.sim : VISUAL.painel.nao}</dd>
+            </${Fragment}>`}
           </${Fragment}>`}
         </dl>
         ${n.cuida?.length > 0 && html`<section><h3 className="rot">${VISUAL.painel.cuidaDe}</h3><ul className="lista">${itens(n.cuida)}</ul></section>`}
@@ -772,7 +774,7 @@ function PainelAgent({ id, aberto, onFechar, onIr }) {
           </section>
           <section>
             <h3 className="rot">${VISUAL.painel.basePermissoes}</h3>
-            <p>${VISUAL.painel.baseAntes}<code>${n.base}</code>${VISUAL.painel.baseDepois}${n.allowlist
+            <p>${VISUAL.painel.baseAntes}<code>${n.base}</code>${VISUAL.painel.baseDepois}${n.allowlist === undefined ? VISUAL.painel.permissoesCodex : n.allowlist
               ? VISUAL.painel.comAllowlist
               : VISUAL.painel.semAllowlist}</p>
           </section>

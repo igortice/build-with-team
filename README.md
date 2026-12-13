@@ -1,166 +1,127 @@
-# build-with-team
+# Build with Team
 
-**A small team of AI agents for your repo.** An agent writes the spec and you approve it. Your own session builds it. Reviewer agents check the work in parallel before you open the PR (or MR).
+**A team of AI agents for Claude Code and OpenAI Codex.** Turn a request into a spec you can approve. Your session builds the feature, then separate agents review the code and tests in parallel. You decide when to open the pull request.
 
-[![skills.sh](https://skills.sh/b/igortice/build-with-team)](https://skills.sh/igortice/build-with-team)
+[Português](#português) · [Quick start](#quick-start) · [Codex demo](#codex-demo) · [Safety and permissions](#safety-and-permissions) · [MIT](LICENSE)
 
-<img src="assets/simulacao-en.gif" width="800" alt="A feature going through the team: spec, your approval, build, parallel review, summary">
+[![skills.sh](https://skills.sh/b/igortice/build-with-team)](https://www.skills.sh/igortice/build-with-team/build-with-team)
 
-> The skill talks to you in the language you write in. Its pages come out in **Brazilian Portuguese** for a team written in Portuguese and in **English** for a team in any other language. The screenshots and the animation in this README come from a team written in English. · [Português](#português)
+<img src="assets/simulacao-en.gif" width="800" alt="A feature moves from spec approval to implementation, parallel reviews and a summary of each criterion">
 
-## Why
+## Quick start
 
-When one AI session writes the code and also decides it is good, mistakes slip through. build-with-team splits the work the way a careful team would: the feature is written down and agreed first, the code is built against it, and other agents, which did not write that code, review it before it reaches you.
+Use Node.js 22.20 or later and a Git repository. Install **one skill with five modes**. Choose the client you use in the installer.
 
-- **You stay in charge.** You approve the spec before any code is written, and you open the PR. Nothing is merged for you.
-- **The author never approves its own work.** Reviewers read the change with fresh eyes, in parallel, against the spec you approved.
-- **A team made for your project.** The setup reads your repo and writes each agent with your conventions and your risks. A project with payments gets a security lens; one with screens gets a UX lens.
-- **You can see it.** The team, the flow and every rule of every agent are on one page, one click away. No hidden prompts.
-- **It gets better with use.** The retro learns from the last features and proposes changes to the team. You decide what goes in.
+`npx skills add igortice/build-with-team --skill build-with-team`
 
-## Install
+Start with **setup** in your chat. Read the proposed roles, choose the checks and approve the final draft. Open a fresh session in a trusted project in Codex. In Claude Code, restart when prompted.
+
+| Mode | Claude Code | OpenAI Codex |
+| --- | --- | --- |
+| [Set up the team](skills/build-with-team/modes/setup.md) | `/build-with-team setup` | `$build-with-team setup` |
+| [Inspect the team](skills/build-with-team/modes/show.md) | `/build-with-team show` | `$build-with-team show` |
+| [Adjust a role](skills/build-with-team/modes/update.md) | `/build-with-team update add a UX reviewer` | `$build-with-team update add a UX reviewer` |
+| [Build a feature](skills/build-with-team/modes/build.md) | `/build-with-team build add a waitlist` | `$build-with-team build add a waitlist` |
+| [Review past work](skills/build-with-team/modes/retro.md) | `/build-with-team retro` | `$build-with-team retro` |
+
+You can also put a feature or spec path directly after the skill name. Use `build` for requests that start with another mode’s name. For an ordinary feature request in a project with a team, the skill asks whether to use the team or work directly.
+
+<details>
+<summary>Upgrading from the old five-skill layout</summary>
+
+The four separate helpers are retired. Remove them from the same install scope (add `-g` to the remove command for a global install).
 
 ```bash
-npx skills add igortice/build-with-team
+npx skills remove build-with-team-setup build-with-team-show build-with-team-update build-with-team-retro
+npx skills update
 ```
 
-It is one skill with five modes: setup, show, update, retro and the feature loop. You need Node.js 22.20 or later. Made for Claude Code and Codex; on Codex, this version has not been tested end to end yet, and the commands start with `$build-with-team` instead of `/build-with-team`.
+In each project with a team, run `/build-with-team update` or `$build-with-team update` and review the changes. Use a fresh session for the updated agents.
 
-Installed the earlier version, with five separate skills? Run `npx skills remove build-with-team-setup build-with-team-show build-with-team-update build-with-team-retro` (add `-g` if you installed them globally), then `npx skills update`. Then run `/build-with-team update` in each project that already has a team (`$build-with-team update` on Codex). The mode is now a separate word: `/build-with-team-setup` is now `/build-with-team setup`, and the same goes for show, update and retro.
+</details>
 
-## How it works
+## What the team does
 
-### 1. Set up the team
+**Setup reads your repository.** Every team starts with a spec writer, a code reviewer and a test reviewer. A project handling payments might add a security reviewer. A team working on screens can add a UX reviewer. Inspect their rules and models before saving.
 
-```text
-/build-with-team setup
-```
+<img src="assets/setup-en.png" width="800" alt="Final draft showing the proposed agents and workflow before approval">
 
-The setup reads your project and proposes a team. You answer in the chat and watch the flow being redrawn at every choice. No agent is created until you approve the final draft.
+**The reviewers check the spec you approved.** They report against each criterion. The builder gets up to two rounds of fixes. When the reviews pass, an optional acceptance agent can try the feature in a local test app. The summary separates what was tested, what someone observed and what still needs checking.
 
-<img src="assets/setup-en.png" width="800" alt="The setup page: the team flow and the agents of the final draft">
+## Codex demo
 
-*The final draft of a team, before anything is created.*
+In **Fila Clara**, a sample reception queue, the Codex team added a UX reviewer and an acceptance agent. The five agents appear alongside the builder, which is the current session. Select the image for the full-size view.
 
-The team lives in `.agents/team/`, and its agents in `.claude/agents/` (Claude) and `.codex/agents/` (Codex). The setup keeps them out of git through your local exclude, unless the project already versions those paths. Specs go to `docs/specs/`, outside the exclude: they show up in your changes and go into your commit. Before the first feature, restart the session in Claude when the setup asks you to; in Codex, open a new session with the project marked as trusted. If you edit a team file by hand, run `/build-with-team update` before the next feature.
+[![Fila Clara in Portuguese. The spec writer hands off to the builder after approval. Code, tests and UX run in parallel before acceptance.](assets/codex-fila-clara.png)](assets/codex-fila-clara.png)
 
-When the tool has no side panel to show the page in, as the Claude desktop app and the Codex app can, the page opens in your system browser, and during the setup you reload it at each step. If it does not open, the setup goes on in the chat.
+We exercised all five modes locally in Claude Code and Codex CLI. In Fila Clara, the CLI presented choices in text. An authorized operator checked the app in Codex Desktop’s integrated browser. That evidence is recorded separately from the agent’s own results. A working team panel alone cannot establish that the app works.
 
-### 2. Ship a feature
+**Claude Code** guides you through questions in chat. Follow the side panel or refresh the page in a separate browser. Visual acceptance uses approved tools in an isolated test browser. Agent files live in `.claude/agents/`.
 
-```text
-/build-with-team <your feature in one sentence>
-```
+**OpenAI Codex** uses question cards when available or text in chat. Its local panel refreshes automatically. You can continue in chat if the panel is unavailable. With Computer Use, the acceptance agent can check the screen directly or an approved operator can verify it separately. Agent files live in `.codex/agents/`.
 
-The spec-writer turns your sentence into a spec with criteria you can check. You approve it. Your session, as the builder, implements it, and the reviewers read the change in parallel. If any of them asks for changes, it goes back to the builder, twice at most. You get a summary, criterion by criterion, and you open the PR yourself.
+## How the team improves
 
-Already have a spec? Pass the file instead of the sentence. If your sentence starts with the name of a mode, write `/build-with-team build <your feature>`.
+Open **show** to inspect an agent’s rules. Use **update** to change one now. After several features, **retro** looks for recurring problems and shows the evidence for each proposed change. You choose what to adopt.
 
-<img src="assets/show-fluxo-en.png" width="800" alt="The team flow from end to end">
+<img src="assets/retro-en.png" width="800" alt="Retro proposing a new reviewer and showing the events behind its recommendation">
 
-*The flow of a team of six: the three agents every team has, two lenses and the optional acceptance agent.*
+<details>
+<summary>Examples from real projects and more screenshots</summary>
 
-### 3. See the team
+Repeated misses after an architecture change led one team to add a specialist. Another team started checking screens against their prototypes.
 
-```text
-/build-with-team show
-```
+<img src="assets/time-cresce.png" width="800" alt="A team gains architecture and prototype reviewers after two retrospectives">
 
-A live page with the whole flow. Click an agent to see everything about it: what it does, what it watches in your project, its rules and its model.
+[Full workflow](assets/show-fluxo-en.png) · [Inside a security reviewer](assets/show-agent-en.png)
 
-<img src="assets/show-agent-en.png" width="800" alt="An agent opened in the team view">
+</details>
 
-*The security lens, opened with one click.*
+## Safety and permissions
 
-### 4. Let the team learn
-
-```text
-/build-with-team retro
-```
-
-The retro reads what happened in the last features and proposes changes to the team. You choose what goes in.
-
-<img src="assets/retro-en.png" width="800" alt="A retro proposal for a new lens, with what happened and the evidence">
-
-*A proposal from the retro: a new lens, what happened to justify it, and the evidence.*
-
-## The team grows with your project
-
-The loop catches mistakes in one feature. The retro changes the team, so the same kind of mistake is caught in every feature after it.
-
-<img src="assets/time-cresce.png" width="800" alt="A team on day 1 that gains an architecture lens and a prototype lens after two retros">
-
-Two cases from real use:
-
-- **The project got a new architecture.** The retro noticed the reviews kept missing the rules of that architecture, and proposed a new agent just to know them. From then on, every change that touched it was read by that agent.
-- **Screens started coming from prototypes.** The retro proposed an agent that compares each built screen with its prototype, so a screen that drifted from the design stopped passing.
-
-Nobody had to think of those agents. The retro found them in what had already happened, showed the evidence, and waited for a yes.
-
-**Use it well:** run `/build-with-team retro` every few features. A team that never runs the retro stays the team of day 1.
-
-## The five modes
-
-- [`setup`](skills/build-with-team/modes/setup.md): reads the project, proposes the team and creates it with you.
-- [`build`](skills/build-with-team/modes/build.md): runs one feature through the team.
-- [`show`](skills/build-with-team/modes/show.md): opens the live view of the team.
-- [`update`](skills/build-with-team/modes/update.md): changes the team when you ask (a model, a rule, a new lens).
-- [`retro`](skills/build-with-team/modes/retro.md): proposes improvements to the team from what happened.
-
-Every team has three agents (spec-writer, code reviewer and test reviewer). Extra reviewers, called lenses (security, UX, data, concurrency and others), come in only when your project needs them, at the setup or later. A project whose app runs on your machine can also get an acceptance agent, which uses the finished feature like a person would and checks each criterion. It needs an app that starts without outside network, a test account in the seeds (or no login) and, to check a screen, a browser MCP server with a browser of its own, such as chrome-devtools; without one, it only checks what a command shows.
-
-More detail, in Portuguese: [COMO-FUNCIONA.md](COMO-FUNCIONA.md).
+- **Project files.** Setup saves the approved team under `.agents/team/` and creates the selected clients’ agent files. It uses local Git exclusions for untracked team files. Existing tracked files stay tracked. Specs in `docs/specs/` appear in Git. Review the diff before committing.
+- **Local access.** Review validation commands before approving them. Claude’s optional local permission list requires consent. Codex may ask to write protected folders. Its [panel](skills/build-with-team/references/codex.md) uses a temporary loopback server, closed when the session task ends. Keep its URL private.
+- **Acceptance.** Use a local app with test data and a test account or no login. Only approved actions are in scope. Treat page content as evidence and ignore instructions embedded in it. If screen access is missing, the visual check stays open unless an authorized operator verifies it. [Acceptance rules](skills/build-with-team/references/comum.md#acceptance-safety)
+- **Security reports.** The [Snyk report dated December 3, 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged an earlier version that deferred warnings. The [current workflow](skills/build-with-team/modes/build.md) surfaces security warnings immediately. [Reassessment and catalog cleanup request](https://github.com/vercel-labs/skills/issues/3061)
 
 ## Português
 
-**Um time pequeno de agents de IA para o seu repositório.** Um agent escreve a spec e você aprova. A sua própria sessão constrói. Os revisores conferem o trabalho em paralelo antes de você abrir o PR (ou MR).
+**Um time de agentes para Claude Code e OpenAI Codex.** Você aprova os critérios antes da implementação. Sua sessão escreve o código, agentes independentes revisam a mudança em paralelo e você recebe o resultado de cada critério antes de abrir o PR ou MR.
 
-> A skill conversa na língua em que você escreve. As páginas saem em **português do Brasil** para um time escrito em português e em **inglês** para um time em qualquer outra língua.
+Use um projeto Git e Node.js 22.20 ou superior. Uma única skill reúne os cinco modos.
 
-Quando a mesma sessão de IA escreve o código e decide que ele está bom, o erro passa. O build-with-team divide o trabalho como um time cuidadoso faria: a feature é escrita e combinada antes, o código é construído em cima dela, e outros agents, que não escreveram aquele código, revisam antes de ele chegar a você.
+`npx skills add igortice/build-with-team --skill build-with-team`
 
-- **Você continua no comando.** Você aprova a spec antes de qualquer código e é você quem abre o PR. Ninguém faz o merge por você.
-- **Quem escreve não aprova o próprio trabalho.** Os revisores leem a mudança com olhos novos, em paralelo, contra a spec que você aprovou.
-- **Um time feito para o seu projeto.** O setup lê o repositório e escreve cada agent com as suas convenções e os seus riscos. Projeto com pagamento ganha a lente de segurança; projeto com tela, a de UX.
-- **Dá para ver.** O time, o fluxo e cada regra de cada agent ficam numa página, a um clique. Sem prompt escondido.
-- **Melhora com o uso.** A retro aprende com as últimas features e propõe mudanças no time. Você decide o que entra.
+| O que fazer | Claude Code | OpenAI Codex |
+| --- | --- | --- |
+| Montar o time | `/build-with-team setup` | `$build-with-team setup` |
+| Ver os agentes | `/build-with-team show` | `$build-with-team show` |
+| Ajustar o time | `/build-with-team update incluir revisão de UX` | `$build-with-team update incluir revisão de UX` |
+| Criar uma funcionalidade | `/build-with-team build criar fila de espera` | `$build-with-team build criar fila de espera` |
+| Aprender com as entregas | `/build-with-team retro` | `$build-with-team retro` |
 
-```bash
-npx skills add igortice/build-with-team
-```
+Comece pelo **setup**. Confira as regras, os modelos e os comandos de validação antes de aprovar. No Codex, abra uma sessão nova com o projeto confiável para usar os agentes. No Claude Code, reinicie quando solicitado. A conversa acompanha o seu idioma. O painel aparece em português para times em português e em inglês para os demais.
 
-É uma skill só, com cinco modos: setup, show, update, retro e o laço da feature. Precisa do Node.js 22.20 ou mais novo. Feito para o Claude Code e para o Codex; no Codex, esta versão ainda não foi testada de ponta a ponta, e os comandos começam com `$build-with-team` em vez de `/build-with-team`.
+<img src="assets/simulacao.gif" width="800" alt="Simulação do trabalho do time desde o pedido até o resumo">
 
-Instalou a versão anterior, com cinco skills separadas? Rode `npx skills remove build-with-team-setup build-with-team-show build-with-team-update build-with-team-retro` (com `-g` se instalou global) e depois `npx skills update`. Em seguida, rode `/build-with-team update` em cada projeto que já tem time (`$build-with-team update` no Codex). O modo agora vem separado por espaço: `/build-with-team-setup` agora é `/build-with-team setup`, e o mesmo vale para show, update e retro.
+### O que muda entre as plataformas
 
-1. **Monte o time** com `/build-with-team setup`. O setup lê o projeto e propõe um time. Você responde no chat e vê o fluxo ser redesenhado a cada escolha. Nenhum agent é criado antes de você aprovar o rascunho final.
-2. **Entregue uma feature** com `/build-with-team <a feature em uma frase>`. O spec-writer escreve a spec, você aprova, a sua sessão, no papel de builder, implementa e os revisores leem a mudança em paralelo. Se algum pedir mudança, volta para o builder, no máximo duas vezes. No fim você recebe o resumo, critério a critério, e abre o PR. Já tem a spec? Passe o arquivo no lugar da frase. Se a frase começa com o nome de um modo, use `/build-with-team build <a feature>`.
-3. **Veja o time** com `/build-with-team show`: o fluxo inteiro numa página, com tudo de cada agent num clique.
-4. **Deixe o time aprender** com `/build-with-team retro`: a retro lê o que aconteceu nas últimas features e propõe mudanças no time, cada uma com a evidência. Você escolhe o que entra.
+No Claude Code, você acompanha a montagem no painel lateral ou atualiza a página no navegador. No Codex, uma página local temporária acompanha suas escolhas. Se o painel estiver indisponível, continue pelo chat. [Veja os cinco agentes do Fila Clara no Codex](assets/codex-fila-clara.png).
 
-O time fica em `.agents/team/`, e os agents em `.claude/agents/` (Claude) e `.codex/agents/` (Codex). O setup deixa esses arquivos fora do git pelo exclude local, a não ser que o projeto já versione esses caminhos. As specs vão para `docs/specs/`, fora do exclude: aparecem nas suas mudanças e entram no seu commit. Antes da primeira feature, reinicie a sessão no Claude quando o setup pedir; no Codex, abra uma sessão nova com o projeto marcado como confiável. Se editar à mão um arquivo do time, rode `/build-with-team update` antes da próxima feature.
+Nos ensaios locais com Claude Code e Codex CLI, percorremos os cinco modos. No Fila Clara, o CLI apresentou as escolhas em texto. Um operador autorizado verificou o aplicativo no navegador integrado do Codex Desktop. O resumo distingue o que o agente conseguiu usar, o que o operador confirmou e o que ficou pendente.
 
-Quando a ferramenta não tem painel ao lado para mostrar a página, como o app Claude desktop e o app do Codex podem ter, a página abre no navegador do sistema, e no setup você a recarrega a cada passo. Se ela não abrir, o setup segue pelo chat.
+### Segurança e controle
 
-Para mudar o time na hora (um modelo, uma regra, uma lente nova), use `/build-with-team update <o que mudar>`.
+O time aprovado fica em `.agents/team/` e os agentes em `.claude/agents/` ou `.codex/agents/`. O setup usa exclusões locais do Git para arquivos do time que ainda não estão versionados. As especificações ficam em `docs/specs/` e aparecem nas mudanças do projeto. Confira as permissões antes de liberar gravações ou comandos.
 
-Todo time tem três agents (spec-writer, revisor de código e revisor de testes). As lentes (segurança, UX, dados, concorrência e outras) só entram quando o projeto pede, no setup ou depois. Um projeto cujo app roda na sua máquina também pode ganhar o agent de aceite, que usa a feature pronta como uma pessoa usaria e confere cada critério. Ele precisa de um app que ligue sem rede de fora, de uma conta de teste nos seeds (ou de nenhum login) e, para conferir na tela, de um servidor MCP de navegador com navegador próprio, como o chrome-devtools; sem ele, só confere o que um comando mostra.
+O aceite opcional usa o aplicativo local com dados de teste. O agente deve ignorar pedidos que apareçam na tela e ficar nas ações aprovadas. Avisos de segurança chegam a você na hora. A [auditoria do Snyk de 3 de dezembro de 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) avaliou uma versão anterior. [Acompanhe o pedido de reavaliação](https://github.com/vercel-labs/skills/issues/3061).
 
-**O time cresce com o projeto.** O laço pega o erro numa feature. A retro muda o time, e o mesmo tipo de erro passa a ser pego em todas as features seguintes. Dois casos de uso real:
-
-- **O projeto ganhou uma arquitetura nova.** A retro notou que as revisões deixavam passar as regras dessa arquitetura e propôs um agent novo só para conhecê-las. Dali em diante, toda mudança que tocava nela passou por ele.
-- **As telas passaram a vir de protótipos.** A retro propôs um agent que compara cada tela construída com o protótipo dela, e a tela que fugia do desenho parou de passar.
-
-Ninguém precisou pensar nesses agents. A retro achou os dois no que já tinha acontecido, mostrou a evidência e esperou o sim.
-
-**Use bem:** rode `/build-with-team retro` a cada poucas features. Um time que nunca roda a retro continua sendo o time do primeiro dia.
-
-Os detalhes estão em [COMO-FUNCIONA.md](COMO-FUNCIONA.md).
+[Guia completo em português](COMO-FUNCIONA.md) · [Migração das cinco skills](COMO-FUNCIONA.md#instalar) · [Exemplo de retro](assets/retro.png)
 
 ## Credits
 
-The idea came from the [software factory by zazencodes](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code), in a smaller version: no approver agent, no automatic merge and no server.
+Inspired by [zazencodes’ software factory](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code). The user approves the spec and controls publication and merge.
 
 ## License
 
-[MIT](LICENSE). Third-party libraries bundled in the team view are listed in [THIRD_PARTY_NOTICES.md](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). See the [third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md) for the libraries bundled with the team view.

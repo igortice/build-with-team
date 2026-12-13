@@ -56,7 +56,7 @@ The example shows only 2 agents. The real file has all of them, in the order of 
 
 | Field | Required | What it is |
 |---|---|---|
-| `projeto` | yes | The name of the repo folder. |
+| `projeto` | yes | The project name shown on the page. Use the repo folder until you learn the project name. Keep that name in every later draft and in the saved team, unless the user renames it. When reverting to the folder name on purpose, record that exact name as the answer to the final draft. |
 | `ferramentas` | yes | The ones in `team.md`: `claude`, `codex` or both. |
 | `idioma` | no | The team's language, the `idioma` from `team.md`, as a short code such as `en`. Left out when `team.md` does not have the field: the team is in Brazilian Portuguese. |
 | `builder.modelos` | yes | The builder's model and effort in each tool of `ferramentas`, in short words, such as `{"claude": "Opus 5.5 · high", "codex": "gpt-6.1-sol · ultra"}`. The badge shows the first tool's, and the panel shows all of them. |
@@ -71,7 +71,7 @@ The example shows only 2 agents. The real file has all of them, in the order of 
 | `agents[].tipo` | yes | `produz` (spec-writer), `revisa` (revisor-codigo and revisor-testes), `lente` or `aceite`. |
 | `agents[].titulo` | yes | The human-readable name, such as "Revisor de código" or "Lente segurança". |
 | `agents[].sub` | yes | One short line: "escreve a spec", "roda em toda feature", "entra se tocar nela" or, in the acceptance agent, "usa a feature pronta". |
-| `agents[].modelos` | yes | The model and effort in each tool of `ferramentas`, in short words, such as `{"claude": "sonnet · high"}`. |
+| `agents[].modelos` | yes | The model and effort in each tool of `ferramentas`, such as `{"claude": "sonnet · high"}`. For Codex, use the exact model ID from the agent file followed by the same separator and the configured effort. |
 | `agents[].faz` | yes | The sentence from "Em poucas palavras", in the role file. |
 | `agents[].fala` | no | The same sentence as `faz` in the first person, as the agent introduces itself in the card's speech bubble: "Eu reviso a mudança contra a spec." Without it, the visual turns only the verb that opens each sentence of `faz` into the first person. In a lens, do not write the `fala`: the lens card says when the lens comes in, from the `quando`. In a team whose `idioma` is not Brazilian Portuguese, write the `fala` in every agent, lenses included: the visual builds those sentences only with Portuguese grammar. |
 | `agents[].cuida` | yes | The items of "Em poucas palavras", in the role file. From 2 to 4. |
@@ -80,7 +80,7 @@ The example shows only 2 agents. The real file has all of them, in the order of 
 | `agents[].responde` | yes | One line about the answer format: the spec, in the spec-writer; the VERDICT, in the reviewers and the lenses; the VERDICT with a usage mark per criterion, in the acceptance agent. |
 | `agents[].quando` | lens only | The `quando` in words, such as "a mudança mexe nas telas do chat ou do admin". |
 | `agents[].checa` | lens only | The items of the role's Checa section. |
-| `agents[].como` | acceptance agent only | The items of the role's Como usar section, in words: how it is started, where it opens, which test account, how it is stopped and which screen it uses (the browser server and its tools, or "por comando"). No password or secret. |
+| `agents[].como` | acceptance agent only | The items of the role's Como usar section, in words: how it is started, where it opens, which test account, how it is stopped and which screen it uses (the browser server and its tools, or "por comando"). For the diagram, also set the optional field metodo on this agent to comando for local checks and simulated requests, api for real API calls, or tela for interaction with the app on screen. Omit it if the method is unclear. No password or secret. |
 
 ## Rules
 

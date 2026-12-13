@@ -17,14 +17,14 @@ import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validar, selo, todos, partesDoShow, gravar, usarIdioma } from './montar.mjs';
+import { validar, selo, todos, metodoAceite, partesDoShow, gravar, usarIdioma } from './montar.mjs';
 import { textosDe } from './textos/index.mjs';
 
 // as frases saem em português até o rascunho ser lido; daí em diante, na língua dele (a página inteira, numa só)
 let T = textosDe();
 const pasta = dirname(fileURLToPath(import.meta.url));
 const erro = (m) => { console.error(m); process.exit(1); };
-// SAIDA no ambiente: para testar sem mexer na página do painel
+// SAIDA no ambiente: pasta privada do Codex ou pasta isolada dos testes
 let SAIDA = process.env.SAIDA;
 if (!SAIDA) {
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -92,6 +92,7 @@ if (id === 'abertura' && existsSync(HIST)) {
   } catch {}
 }
 if (id === 'abertura') h = { skill: SKILL, passos: [] };
+if (existsSync(join(SAIDA, 'codex.json'))) h.codex = true;
 
 let r;
 try { r = JSON.parse(readFileSync(RASCUNHO, 'utf8')); } catch (e) { erro(T.passo.inicio.rascunhoIlegivel(RASCUNHO, e.message)); }
@@ -265,6 +266,26 @@ if (!ROT.ordem(r).includes(passoAlvo)) erro(T.passo.inicio.passoInvalido(id === 
   if (p.length) erro(T.passo.rascunho.naoServe(RASCUNHO, passoAlvo, p.map((x) => `- ${x}`).join('\n')));
 }
 
+// A abertura pode conhecer só a pasta. Depois da leitura, preservar o nome
+// descoberto se outro passo voltar ao identificador provisório da abertura.
+const anterior = h.passos.at(-1)?.r?.projeto;
+// Uma revisão que só muda outra escolha não é um pedido para voltar ao nome da pasta.
+const pedido = resposta?.toLowerCase() ?? '';
+const nomeAtual = r.projeto.toLowerCase();
+const renomeou = id === 'rascunho' && (pedido === nomeAtual ||
+  (/\b(?:nome|renomear|renomeie|name|rename)\b/.test(pedido) && pedido.includes(nomeAtual)));
+const restaurarNome = SKILL === 'setup' && !renomeou && anterior && anterior !== r.projeto
+  && r.projeto === h.passos[0]?.r?.projeto;
+if (restaurarNome) r.projeto = anterior;
+
+// No fluxo do Codex, nunca anunciar a instalação a partir de um rascunho
+// ou de um pacote local. A conferência lê o destino e não instala nada.
+if (passoAlvo === 'gravado' && h.codex) {
+  try {
+    execFileSync(process.execPath, [join(pasta, 'codex.mjs'), 'verificar', SAIDA], { encoding: 'utf8', stdio: 'pipe' });
+  } catch (e) { erro(e.stderr?.trim() || e.message); }
+}
+
 if (id === 'refazer' && resposta !== null) erro(T.passo.inicio.refazerComResposta(RESP));
 if (resposta !== null && h.passos.length) h.passos.at(-1).resposta = resposta;
 // repetir o último passo sem resposta é refazê-lo; com resposta (um ajuste no rascunho), é uma versão nova
@@ -303,7 +324,7 @@ const opcional = (a) => (ATALHO ? ['aceite'] : ['lente', 'aceite']).includes(POR
 
 // ---------- o que mudou em relação a um retrato de referência ----------
 // no setup, a referência é a versão anterior do rascunho final; no update, o time de hoje
-const CAMPOS = () => [['modelos', T.passo.campo.modelos], ['skills', T.passo.campo.skills], ['regras', T.passo.campo.regras], ['cuida', T.passo.campo.cuida], ['faz', T.passo.campo.faz], ['quando', T.passo.campo.quando], ['checa', T.passo.campo.checa], ['como', T.passo.campo.como],
+const CAMPOS = () => [['modelos', T.passo.campo.modelos], ['skills', T.passo.campo.skills], ['regras', T.passo.campo.regras], ['cuida', T.passo.campo.cuida], ['faz', T.passo.campo.faz], ['quando', T.passo.campo.quando], ['checa', T.passo.campo.checa], ['como', T.passo.campo.como], ['metodo', T.passo.campo.metodo],
   ['titulo', T.passo.campo.titulo], ['sub', T.passo.campo.sub], ['fala', T.passo.campo.fala], ['responde', T.passo.campo.responde]];
 // compara sem depender da ordem das chaves: {"claude", "codex"} e {"codex", "claude"} são o mesmo modelo
 const ordena = (v) => (Array.isArray(v) ? v.map(ordena) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordena(v[k])])) : v);
@@ -419,6 +440,7 @@ function cartoes(ids, d) {
     const n = POR[a], nv = sai.has(a) ? [] : d.novas(a), mudou = !sai.has(a) && (d.nova(a) || d.palavras(a).length);
     const skills = n.skills.map((s) => ({ ...s, novo: nv.includes(s.n) }));
     const rede = skills.filter((s) => s.rede);
+    const metodo = n.tipo === 'aceite' ? metodoAceite(n) : null;
     // com a referência, a regra que entrou leva "· novo" e a que saiu fica riscada, com "· sai"; o bloco já abre
     const ant = sai.has(a) ? null : d.antes(a);
     const marca = (lista, antes, pre = '') => [
@@ -432,7 +454,7 @@ function cartoes(ids, d) {
     <article class="cartao cor-${cor(a)}${n.tipo === 'lente' ? ' t-lente' : ''}${mudou ? ' novo' : ''}${sai.has(a) ? ' sai' : ''}">
       <div class="cab">${rosto(a, 'grande')}<div><h3 class="nome">${esc(n.titulo)}</h3><span class="tag">${sai.has(a) ? T.passo.marca.saiDoTime : esc(n.modelos) + d.tag(a)}</span></div></div>
       ${n.quando ? `<p class="quando">${T.passo.cartoes.entraQuando(cod(n.quando))}</p>` : ''}${n.tipo === 'aceite' && Array.isArray(n.como) && n.como.length ? `
-      <div><h4 class="rot">${T.passo.cartoes.comoUsa}</h4><ul class="lista">${n.como.map((c) => `<li>${cod(c)}</li>`).join('')}</ul></div>` : ''}
+      <div><h4 class="rot">${T.passo.cartoes.comoUsa}${metodo ? ' · ' + metodo : ''}</h4><ul class="lista">${n.como.map((c) => `<li>${cod(c)}</li>`).join('')}</ul></div>` : ''}
       <p class="faz">${cod(n.papel)}</p>
       <div><h4 class="rot">${T.passo.cartoes.cuidaDe}</h4><ul class="lista">${(n.cuida || []).map((c) => `<li>${cod(c)}</li>`).join('')}</ul></div>
       <div class="chips"><span class="rot">${T.passo.cartoes.skills}</span>${skills.length ? skills.map((s) => `<span class="sk${s.rede ? ' rede' : ''}${s.novo ? ' novo' : ''}"${s.rede ? ` title="${esc(s.rede)}"` : ''}>${esc(s.n)}${s.rede ? T.passo.cartoes.rede : ''}${s.novo ? T.passo.cartoes.novo : ''}</span>`).join('') : `<span class="vazio">${T.passo.cartoes.nenhuma}</span>`}</div>
@@ -450,14 +472,14 @@ function grupo(da, esc0, atual, ref) {
   const sug = (txt) => `<p class="rot sug">${txt}</p>`;
   const cmds = (cs) => (cs.length ? `<ul class="lista">${cs.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>` : `<p class="vazio">${T.passo.grupo.semComando}</p>`);
   const builder = `<p>${T.passo.grupo.builderValor(esc(B.modelo), B.exigido)}</p>`;
-  const allow = !temAllow ? T.passo.grupo.allowNaoSeAplica : typeof B.allowlist === 'boolean' ? (B.allowlist ? T.passo.grupo.sim : T.passo.grupo.nao) : T.passo.grupo.aEscolher;
+  const allow = typeof B.allowlist === 'boolean' ? (B.allowlist ? T.passo.grupo.sim : T.passo.grupo.nao) : T.passo.grupo.aEscolher;
   const mudou = (...ks) => !!ref && ks.some((k) => !igual(B[k], ref[k]));
   const itens = [
     { n: num('builder'), nome: T.passo.grupo.builder, valor: `${builder}<p class="nota-bvl">${T.passo.grupo.notaBuilder}</p>`, sug: sug(T.passo.grupo.sugerido) + builder, novo: mudou('modelos', 'exigido') },
     { n: num('validar'), nome: T.passo.grupo.validar, valor: B.validar_final.length ? `<p class="nota-bvl">${T.passo.grupo.aCadaRodada}</p>${cmds(B.validar)}<p class="nota-bvl">${T.passo.grupo.noFim}</p>${cmds(B.validar_final)}` : B.validar.length ? cmds(B.validar) : `<p class="vazio">${T.passo.grupo.semComando}</p>`, novo: mudou('validar', 'validar_final') },
     { n: num('parar'), nome: T.passo.grupo.parar, valor: `<ul class="lista">${B.sempre_parar.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`, novo: mudou('sempre_parar') },
     { n: temBase || temAllow, ate: temAllow || temBase, base: true, nome: T.passo.grupo.base,
-      valor: `<ul class="lista"><li>${T.passo.grupo.baseValor(esc(B.base || T.passo.grupo.aEscolher))}</li><li>${T.passo.grupo.allowValor(allow)}</li></ul>`, novo: mudou('base', 'allowlist') },
+      valor: `<ul class="lista"><li>${T.passo.grupo.baseValor(esc(B.base || T.passo.grupo.aEscolher))}</li>${FS.includes('claude') ? `<li>${T.passo.grupo.allowValor(allow)}</li>` : ''}</ul>`, novo: mudou('base', 'allowlist') },
   ];
   for (const [i, t] of [[1, T.passo.grupo.sugeridos], [2, T.passo.grupo.sugeridos], [3, T.passo.grupo.sugerido]]) itens[i].sug = sug(t) + itens[i].valor;
   return `<h3 class="rot titulo-grupo">${T.passo.grupo.titulo}</h3><div class="grupo">${itens.map((x) => {
@@ -612,7 +634,7 @@ function bloco(i, atual) {
   switch (p) {
     case 'abertura': return `
       <div class="entendi">
-        <div><h3 class="rot">${T.passo.bloco.abertura.respondeTitulo}</h3><p>${T.passo.bloco.abertura.responde}</p></div>
+        <div><h3 class="rot">${T.passo.bloco.abertura.respondeTitulo}</h3><p>${h.codex ? T.passo.bloco.abertura.respondeCodex : T.passo.bloco.abertura.responde}</p></div>
         <div><h3 class="rot">${T.passo.bloco.abertura.acompanhaTitulo}</h3><p>${T.passo.bloco.abertura.acompanha}</p></div>
         <div><h3 class="rot">${T.passo.bloco.abertura.nadaGravadoTitulo}</h3><p>${T.passo.bloco.abertura.nadaGravado}</p></div>
       </div>
@@ -684,7 +706,7 @@ function bloco(i, atual) {
     case 'gravado': {
       const adapt = T.montar.modelo.lista(FS.map((f) => FERR()[f]));
       const oque = SKILL !== 'setup' ? resumoTime(R)
-        : T.passo.bloco.gravado.setup(lentes.length, ACEITE, adapt, B.allowlist);
+        : T.passo.bloco.gravado.setup(lentes.length, ACEITE, adapt, FS.includes('claude') && B.allowlist);
       return `<div class="grupo um"><div class="bvl feito"><h4>${T.passo.bloco.gravado.titulo}</h4><span class="selo ok-selo">${T.passo.bloco.gravado.selo}</span>
       <p>${T.passo.bloco.gravado.texto(oque)}</p></div></div>`;
     }
@@ -742,7 +764,16 @@ if (temShow) {
 
 const CSS = readFileSync(join(pasta, 'setup.css'), 'utf8');
 const SETAS = readFileSync(join(pasta, 'setas.js'), 'utf8');
-const etiqueta = fim ? T.passo.pagina.gravado(SKILL) : T.passo.pagina.rascunho(SKILL);
+const recibo = join(SAIDA, 'preparado.json');
+let preparado = false;
+if (!fim && passoAlvo === 'rascunho' && existsSync(join(SAIDA, 'codex.json')) && existsSync(recibo)) {
+  semLink(recibo);
+  try {
+    execFileSync(process.execPath, [join(pasta, 'codex.mjs'), 'pronto', SAIDA], { stdio: 'pipe' });
+    preparado = true;
+  } catch { /* o pacote mudou ou está incompleto, manter a etiqueta de rascunho */ }
+}
+const etiqueta = fim ? T.passo.pagina.gravado(SKILL) : preparado ? T.passo.pagina.preparado(SKILL) : T.passo.pagina.rascunho(SKILL);
 const pagina = `<!doctype html>
 <html lang="${T.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>${{ setup: T.passo.pagina.titulo.setup, update: T.passo.pagina.titulo.update, retro: T.passo.pagina.titulo.retro }[SKILL]} · ${esc(r.projeto)}</title><style>${CSS}</style></head>
@@ -761,6 +792,8 @@ const ARQ = join(SAIDA, `${SKILL}.html`);
 semLink(ARQ);
 try {
   if (guardar) gravar(...guardar); // antes de tudo: se falhar, nada mudou
+  // O próximo passo e o team.json partem do rascunho. Manter a mesma identificação da página.
+  if (restaurarNome) gravar(RASCUNHO, JSON.stringify(r, null, 2) + '\n');
   gravar(ARQ, pagina);
   gravar(HIST, JSON.stringify(h)); // o histórico só é gravado depois que a página saiu
 } catch (e) { erro(e.message); }

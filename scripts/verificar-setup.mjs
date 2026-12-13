@@ -31,6 +31,12 @@ for (const modo of ['setup', 'show', 'update', 'retro', 'build']) {
 const descricao = cabecalho.match(/^description: (.+)$/m)?.[1] ?? '';
 ok(descricao.length > 0 && Buffer.byteLength(descricao) <= 1024, `porta de entrada: a descrição cabe em 1.024 bytes (tem ${Buffer.byteLength(descricao)} bytes, ${[...descricao].length} caracteres)`);
 ok(readdirSync(SKILLS).filter((n) => !n.startsWith('.')).join() === 'build-with-team', `skills/ tem uma pasta só, a build-with-team (tem ${readdirSync(SKILLS).join(', ')})`);
+// O exemplo de aceite é copiado para times reais. Só pode conceder ações de navegador por nome.
+const modeloTime = readFileSync(join(SKILL, 'references/team.md'), 'utf8');
+const blocoAceite = modeloTime.split(/^# aceite:$/m)[1]?.split(/^---$/m)[0] ?? '';
+const exemploMcp = blocoAceite.match(/^# +mcp: (\[.*\])/m)?.[1];
+const ferramentas = JSON.parse(exemploMcp ?? '[]');
+ok(ferramentas.length > 0 && ferramentas.every((nome) => /^mcp__[\w-]+__[\w-]+$/.test(nome)), 'aceite: o exemplo de MCP usa ferramentas individuais, sem curinga');
 const ANTIGO = /build-with-team-(setup|show|update|retro)/;
 const arquivos = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(d, e.name)) : e.isSymbolicLink() && statSync(join(d, e.name)).isDirectory() ? [] : [join(d, e.name)]));
 const comNomeAntigo = arquivos(SKILLS).filter((f) => ANTIGO.test(f) || ANTIGO.test(readFileSync(f, 'utf8')));
@@ -666,6 +672,12 @@ console.log('\nworktree');
 // ---------- o montar.mjs do show: o team.json tem de bater com os arquivos do time, e a gravação não segue link ----------
 console.log('\nmontar');
 const MONTAR = fileURLToPath(new URL('../skills/build-with-team/scripts/montar.mjs', import.meta.url));
+const codex = spawnSync(process.execPath, ['--test',
+  fileURLToPath(new URL('./verificar-codex.mjs', import.meta.url)),
+  fileURLToPath(new URL('./verificar-fluxo-codex.mjs', import.meta.url)),
+], { encoding: 'utf8' });
+if (codex.status !== 0) console.error(codex.stderr, codex.stdout);
+ok(codex.status === 0, 'montar: adaptadores e painéis do Codex');
 // o time fica em <raiz>/.agents/team, e os agents em <raiz>/.claude/agents e <raiz>/.codex/agents, como num projeto
 const R = mkdtempSync(join(tmpdir(), 'verificar-montar-')), T = join(R, '.agents', 'team');
 temporarias.push(R);

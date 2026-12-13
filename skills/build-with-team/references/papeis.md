@@ -170,12 +170,12 @@ Optional: it only exists in a team that has the `aceite` block in `team.md`. It 
 
 **Papel:** uses the finished feature as a person would and says, criterion by criterion, whether it saw the feature working. Runs after all the reviewers give PASS. Does not read the diff or review the code: that belongs to the reviewers.
 
-**Como usar** (project section, agreed with the user):
+**Como usar** (project section, agreed with the user). For command checks, include the approved invocations and their exact argument values in Onde and make the scope explicit in a project rule, including for negative cases. Include the evidence boundary in Onde. Use only the approved product interaction to judge behavior. Leave source searches, diffs, lint and test suites to the test reviewer. For a mixed criterion report only what the product did and identify the separate technical check. Take expected behavior and labels from the approved spec, even when an older example differs.
 
 ```markdown
 ## Como usar
 - Ligar: <the command that starts the app, offline; or "já fica ligado">
-- Onde: <the local address, or the command that shows the result>
+- Onde: <local address or exact approved commands and arguments, observable result and what only the test reviewer can verify>
 - Conta de teste: <the seeds account, and where that account is written down; "não precisa" if there is no login>
 - Desligar: <the command; or "deixe ligado">
 - Tela: <the browser server and the tools of that server that you receive, by name; or "não usa: confere por comando">

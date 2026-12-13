@@ -3,8 +3,8 @@
   "notGrouped": "bottom",
   "groupings": [
     {
-      "title": "Build with team",
-      "description": "One skill with five modes: set up the agent team, run a feature through it, see it, change it, and let it learn from past features.",
+      "title": "Build with Team",
+      "description": "For Claude Code and OpenAI Codex, install only build-with-team. One skill covers setup, show, update, build with parallel reviews and retro.",
       "skills": ["build-with-team"]
     }
   ]

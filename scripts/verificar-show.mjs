@@ -139,7 +139,7 @@ ok(fila.mesmaLinha && fila.semSobrepor && Math.abs(fila.centro - fila.centroB) <
 ok(fila.mesmaAltura, 'cartões da linha dos revisores com a mesma altura');
 const volta = await ev(`(() => { const p = document.querySelector('.react-flow__edge-volta .react-flow__edge-path').getBoundingClientRect(); return { pl: p.left, cl: Math.min(...${JSON.stringify(revisores)}.map(id => document.querySelector('.react-flow__node[data-id="' + id + '"]').getBoundingClientRect().left)) }; })()`);
 ok(volta.pl < volta.cl - 10, `volta contorna os revisores pela esquerda (${JSON.stringify(volta)})`);
-ok(await ev(`[...document.querySelectorAll('.rotulo')].map(e => e.textContent).join('|')`) === (agents.some((n) => n.tipo === 'aceite') ? [T.montar.modelo.setas.sim, T.montar.modelo.setas.viuFuncionando, T.montar.modelo.setas.nao, T.montar.modelo.setas.faltou] : [T.montar.modelo.setas.sim, T.montar.modelo.setas.nao]).join('|'),'rótulos "sim" e da volta, e os do aceite no time que o tem');
+ok(await ev(`[...document.querySelectorAll('.rotulo')].map(e => e.textContent).join('|')`) === (agents.some((n) => n.tipo === 'aceite') ? [T.montar.modelo.setas.sim, T.montar.modelo.setas.resultadoAceite, T.montar.modelo.setas.nao, T.montar.modelo.setas.faltou] : [T.montar.modelo.setas.sim, T.montar.modelo.setas.nao]).join('|'),'rótulos "sim" e da volta, e os do aceite no time que o tem');
 // a volta sai da pílula do "Todos PASS?" (e não da borda invisível do nó, de 340 px) e chega ao cartão do builder
 const pontas = await ev(`(() => {
   const path = document.querySelector('.react-flow__edge-volta .react-flow__edge-path'), m = path.getScreenCTM(), L = path.getTotalLength();
