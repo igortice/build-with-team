@@ -44,9 +44,11 @@ Send these commands **in chat**. Later examples use the Claude Code prefix. Subs
 | [Build](skills/build-with-team/modes/build.md) | `/build-with-team build filter the queue` | `$build-with-team build filter the queue` |
 | [Retro](skills/build-with-team/modes/retro.md) | `/build-with-team retro` | `$build-with-team retro` |
 
-**Claude Code.** Respond to questions in chat. Follow the side panel where available, or refresh the external browser after each choice.
+**Claude Code.** Respond to questions in chat. Follow the side panel where available. If the browser opens a local file, refresh the tab after each choice. A temporary preview refreshes in the same tab.
 
 **OpenAI Codex.** Submit your choice on a card when available, or reply in chat. Selecting an option alone does not submit it. The [Codex panel](skills/build-with-team/references/codex.md) runs temporarily on `127.0.0.1` and refreshes after each choice. Keep the URL private. The skill shuts down the server when finished. If the port or browser is unavailable, continue in chat. Chat-only mode leaves the server off.
+
+[Watch Setup](#setup) · [Explore Show](#show) · [See all four panels](README.md#follow-your-team-in-the-browser)
 
 ### Design the team
 
@@ -62,7 +64,14 @@ Running setup again for an existing team leads to the team view. Use `show` to o
 
 After installation or a rule change, request an optional rehearsal in a new message once the agents are loaded. Use `/build-with-team update rehearse the team` or `$build-with-team update rehearse the team`. Keep the mode name in English. You can describe the request in your language.
 
-The rehearsal uses a temporary Git worktree and agent calls. Reviewers and specialists get seeded violations and a clean change. Inspect the scorecard and proposed adjustments for missed rules. Decide which changes to approve. The rehearsal removes its temporary worktree at the end.
+Choose which reviewers and specialists to call after checking the estimated cost. Each evaluates a change with deliberate violations and a clean change. Inspect the scorecard for missed problems and false alarms. Only the adjustments you approve change the rules.
+
+<details>
+<summary>What the rehearsal creates and removes</summary>
+
+The [rehearsal procedure](skills/build-with-team/references/comum.md#team-rehearsal) creates temporary Git worktrees under `.build-with-team/ensaio/` and adds `/.build-with-team/` to the local Git exclusions if needed. It runs the configured validation commands. Cleanup removes the rehearsal worktrees and runs `git worktree prune`, which can also clear expired records for other missing worktrees. The exclusion stays. Chat-only runs also keep `ensaio.json` as the answer key.
+
+</details>
 
 ## From request to delivery
 
@@ -95,6 +104,30 @@ Update checks templates, client files and missing tools. It can suggest a better
 
 You can edit a role under `.agents/team/` manually. Afterwards run `update` without arguments to regenerate the affected client files, including model, effort and tool settings. The next build can stop for stale copies if you skip this step.
 
+### Custom specialists
+
+Setup looks for project risks the [starter catalog](skills/build-with-team/references/lentes.md) leaves uncovered. It can suggest a reviewer and show the evidence behind that choice. You can also bring your own idea to `update`. For example, in Codex you could send the following request. In Claude Code, use `/build-with-team` instead.
+
+> `$build-with-team update` Add a visual fidelity reviewer for checkout. Compare the approved prototype and spec with a screenshot at 390 px while the keyboard is open. Request a fix if the Confirm button is hidden. Flag missing evidence so we know what still needs to be checked.
+
+[Watch the Update panel](#update) · [Inspect a reviewer](assets/en/show.gif)
+
+Agree on three things before saving the draft.
+
+| Decision | Checkout example |
+| --- | --- |
+| When should the reviewer join? | A change to the checkout screen, its shared layouts or the spec for the payment flow. |
+| What can it inspect? | The approved design, the relevant acceptance criterion and a screenshot of the same state from the running app. Use test data and only share what the reviewer is allowed to read. |
+| What warrants a fix? | The design and spec require a visible Confirm button, but the screenshot shows it under the keyboard. Ask for a correction and a new capture. |
+
+The team calls custom reviewers *lenses*. Each has a trigger (`quando`) and a checklist. A spec that touches the subject can also bring in the reviewer even when the file paths don't match. If the project already has a suitable skill, you can ask to assign it to the role and review the access it needs.
+
+**Make the evidence available to the reviewer.** The [specialist role](skills/build-with-team/references/papeis.md) reads the spec and the changed files that match its scope. In Codex, the agent starts without the parent chat history. Include the 390 px requirement in the spec. For a visual comparison, make sure the reviewer can inspect images. Include both approved, sanitized images among the changed files covered by its trigger, for example.
+
+If the reviewer can't see both images, keep the comparison pending. The optional acceptance agent can check the running local app after reviews pass, with the access you approved.
+
+**When the business changes**, use the same approach for domain knowledge. A scheduling reviewer could check which holidays count toward a deadline. Include a calendar excerpt and a worked example in the spec. If a review misses a case, bring that example to [Retro](#retrospectives).
+
 ## Retrospectives
 
 Use `/build-with-team retro` after several features or a substantial session. To specify a starting date, try `/build-with-team retro since 2026-09-01`.
@@ -102,6 +135,14 @@ Use `/build-with-team retro` after several features or a substantial session. To
 Retro examines the project history, conversation and Git changes since the last retrospective. Each proposal includes evidence. It can strengthen a missed rule, remove noisy guidance, adjust a model, suggest a specialist or recommend automating a repeated check. You can [review the proposals](assets/retro-en.png), select changes and approve the final draft.
 
 Retro updates the team. It leaves application code, lint, CI, `AGENTS.md` and `CLAUDE.md` alone. A proposed feature needs a separate request. A declined suggestion needs new evidence before it returns.
+
+### From one decision to the next review
+
+1. Inspect the [sample UX proposal](assets/en/proposal.png). A broad rule allowed focus to land on the next ticket. The replacement names the filter.
+2. Accept, refine or skip the proposal. Check the exact wording before approving the draft. [Follow the panel](#retro) to see where the team records the change.
+3. In a fresh session, open `show` and inspect the updated rule. The simulation illustrates the workflow. To check actual verdicts, request a separate [reviewer rehearsal](#rehearse-the-team). [Compare the two Fila Clara verdicts](README.md#a-team-that-improves).
+
+These changes apply to this project's team files. They do not retrain the model or change the installed skill for other projects.
 
 ## Permissions and acceptance
 
@@ -152,3 +193,55 @@ Run from the repository root. The following checks do not invoke models. Browser
 | `node --test scripts/verificar-codex.mjs scripts/verificar-fluxo-codex.mjs` | Codex agents, installation, temporary panel and history |
 
 The separate [model pilot](scripts/piloto/rodar.sh) can consume credits. Check scope and cost before running `sh scripts/piloto/rodar.sh claude` or `sh scripts/piloto/rodar.sh codex`. Both use Claude to simulate user responses. The default Codex scenarios are `setup` and `taxa`. Review each run's records before drawing conclusions.
+
+## Browser walkthroughs
+
+These demos use the Fila Clara example. A narrow screen shows close-ups of the same decisions. Answer in chat and inspect the panel as you go.
+
+### Setup
+
+The team suggests UX review because receptionists use the keyboard. You can accept it, narrow its scope or leave it out before saving.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/setup-en.png">
+  <source media="(max-width: 640px)" srcset="assets/en/setup-mobile.gif">
+  <img src="assets/en/setup-panel.gif" width="100%" alt="Setup suggests UX review for the keyboard-operated queue.">
+</picture>
+
+[Back to the tour](README.md#follow-your-team-in-the-browser)
+
+### Show
+
+Zoom in on the UX reviewer and open its card to see when it joins. Simulate the workflow to see which reviews run together. The simulation uses an example and makes no agent calls.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-agent-en.png">
+  <source media="(max-width: 640px)" srcset="assets/en/show-mobile.gif">
+  <img src="assets/en/show-panel.gif" width="100%" alt="The team map, the UX role and the simulated parallel review.">
+</picture>
+
+[Back to the tour](README.md#follow-your-team-in-the-browser)
+
+### Update
+
+The team gains a visual reviewer for changes to screens with an approved prototype. Inspect what is new in the draft before you approve it.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/en/specialist.png">
+  <source media="(max-width: 640px)" srcset="assets/en/update-mobile.gif">
+  <img src="assets/en/update.gif" width="100%" alt="The current team gains a reviewer with its own trigger and checklist.">
+</picture>
+
+[Back to the tour](README.md#follow-your-team-in-the-browser)
+
+### Retro
+
+The suggestion replaces a vague focus rule with a specific destination. You can ask for an edit, accept the change or keep the old rule. Review the final text before saving.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/en/proposal.png">
+  <source media="(max-width: 640px)" srcset="assets/en/retro-mobile.gif">
+  <img src="assets/en/retro-panel.gif" width="100%" alt="Evidence, the two choices and the rule saved for the next review.">
+</picture>
+
+[Back to the tour](README.md#follow-your-team-in-the-browser)

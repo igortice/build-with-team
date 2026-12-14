@@ -67,7 +67,9 @@ Digite os comandos da tabela no chat. Nos exemplos seguintes, troque o prefixo `
 
 **No Codex**, responda pelos cartões quando disponíveis ou pelo chat. Uma sugestão selecionada só vale depois de enviada. O [painel local](skills/build-with-team/references/codex.md) usa uma página temporária em `127.0.0.1`, atualizada a cada escolha. A skill encerra o servidor ao terminar. Mantenha a URL privada. Se a porta ou o navegador estiver indisponível, o fluxo pode continuar no chat. No modo só por chat, o servidor fica desligado.
 
-**No Claude Code**, você responde às perguntas no chat. Acompanhe o painel lateral quando disponível. No navegador externo, recarregue a página a cada escolha.
+**No Claude Code**, você responde às perguntas no chat. Acompanhe o painel lateral quando disponível. Se o navegador abrir um arquivo local, recarregue a página a cada escolha. Uma prévia temporária se atualiza na mesma aba.
+
+[Acompanhe o Setup](#setup) · [Explore o Show](#show) · [Veja os quatro painéis](README.pt-BR.md#acompanhe-o-time-no-navegador)
 
 ### Da proposta à entrega
 
@@ -78,7 +80,7 @@ Digite os comandos da tabela no chat. Nos exemplos seguintes, troque o prefixo `
    - no fim, mostra o rascunho completo (o fluxo e um cartão por agent). Ali você ainda pode pedir ajustes, como "o revisor-testes deve usar a skill X" ou "o builder sempre em Opus 5.5 high";
    - o rascunho é temporário. A instalação do time no projeto depende do seu "Aprovo". No Codex, confira o destino, os arquivos e as exclusões locais. A instalação pode pedir permissão para gravar em pastas protegidas. Depois da verificação, abra o time pelo painel e use uma sessão nova no projeto confiável para chamar os agentes.
    - depois de gravar, ele explica o ensaio do time, que é opcional e que você pede numa mensagem nova, porque os agents recém-gravados só valem a partir dela. Basta digitar `ensaio`. Num primeiro setup, em que `.claude/agents/` acabou de ser criado, ou no Codex, o pedido vem depois de reiniciar a sessão: `/build-with-team update ensaio` (no Codex, `$build-with-team update ensaio`).
-   - Numa worktree temporária, cada revisor e cada lente recebe uma mudança que fere as regras dele e uma mudança limpa, como no laço. Você vê um placar ("o revisor de código pegou 4 de 5 regras") e decide os ajustes propostos para as regras que ele não pegou. Nada muda sem o seu ok, e a worktree é apagada no fim.
+   - O [ensaio dos revisores](#ensaio-dos-revisores) mostra quais regras o time aplicou e quais ajustes você pode aprovar.
 
    Rodado de novo, ele chama o show e indica o update e a retro.
 2. `/build-with-team <feature em uma frase>` ou `/build-with-team docs/specs/<arquivo>.md` (no Codex: `$build-with-team ...`). Se a frase começa com o nome de um modo, use `/build-with-team build <feature>`. Uma spec de outra origem, como a do `/to-spec` do Matt salva num `.md`, também entra; se não tiver `## Critérios de aceite`, o laço oferece que o spec-writer os complete. Quando um pedido fere uma regra do `negocio.md`, a spec traz o conflito na seção "Alinhamento com o negócio", e você decide antes de aprovar: ajustar o pedido, mudar a regra pelo update ou seguir assim mesmo. Na revisão, descumprir um requisito da spec aprovada dá CHANGES, mesmo que nada quebre. O revisor marca cada item da spec, e é essa marca que aparece no resumo: quem escreveu o código não marca o próprio trabalho. Um critério que só uma pessoa confere sai como `[~] falta você`, e o laço confere se o código mudou depois da última revisão antes de oferecer o commit.
@@ -109,6 +111,41 @@ O update:
 
 Também dá para editar à mão os arquivos de `.agents/team/`, como o `<papel>.md`, que é o agent. Depois de qualquer edição à mão, rode `/build-with-team update` sem pedido (no Codex, `$build-with-team update`), para ele refazer os agents do Claude e do Codex: eles levam uma cópia de cada papel e o modelo, o esforço e o `mcp` do `team.md`. Sem isso, a próxima feature para e pede o update quando um papel ou o `team.md` mudou depois da última montagem.
 
+### Especialistas personalizados
+
+O Setup procura riscos do projeto que o [catálogo inicial](skills/build-with-team/references/lentes.md) deixa descobertos. Ele pode sugerir um revisor e mostrar o que motivou a escolha. Você também pode levar sua ideia ao `update`. No Codex, experimente o pedido abaixo. No Claude Code, use `/build-with-team` no início.
+
+> `$build-with-team update` Crie um especialista em fidelidade visual para a tela de pagamento. Compare o protótipo aprovado e a especificação com uma captura de 390 px de largura e teclado aberto. Peça uma correção se o botão Confirmar ficar escondido. Se faltar evidência, indique o que ainda precisamos conferir.
+
+[Veja o painel do Update](#update) · [Explore um revisor](assets/pt-BR/show.gif)
+
+Combine três pontos antes de aprovar o rascunho.
+
+| Decisão | Exemplo na tela de pagamento |
+| --- | --- |
+| Quando o especialista participa? | Quando mudar a tela, um componente compartilhado que afete sua disposição ou a especificação do fluxo de pagamento. |
+| O que ele pode consultar? | O protótipo aprovado, o critério de aceite e uma captura do mesmo estado no aplicativo em execução. Use dados de teste e compartilhe só o que o revisor tem autorização para ler. |
+| Quando pedir uma correção? | O protótipo e a especificação exigem que Confirmar fique visível, mas a captura mostra o botão sob o teclado. Peça o ajuste e uma nova captura. |
+
+O time chama esses especialistas de *lentes*. Cada lente tem uma condição de entrada (`quando`) e uma lista de verificações. Se a especificação tratar do assunto, a lente também pode participar mesmo que os arquivos alterados não coincidam com os caminhos previstos. Se você já usa uma skill adequada, pode pedir para associá-la ao papel e conferir os acessos necessários.
+
+**Deixe as evidências ao alcance do revisor.** A [lente](skills/build-with-team/references/papeis.md) lê a especificação e os arquivos alterados que correspondem à sua condição de entrada. No Codex, ela começa sem o histórico do chat principal. Registre o requisito de 390 px na especificação. Confira se o revisor tem os recursos e a autorização para inspecionar as imagens. Por exemplo, inclua o protótipo e a captura sem dados privados entre os arquivos alterados que a lente deve conferir.
+
+Se o revisor não conseguir ver as duas imagens, mantenha a comparação pendente. O agente de aceite opcional pode conferir o aplicativo local depois das revisões, com os acessos que você aprovou.
+
+**Quando o negócio mudar**, use a mesma ideia para o conhecimento de domínio. Um especialista em prazos pode conferir quais feriados afetam o cálculo. Inclua na especificação o trecho relevante do calendário e um exemplo resolvido. Se algum caso passar despercebido, leve o exemplo à [Retro](#retro-do-time).
+
+### Ensaio dos revisores
+
+Com os agentes atualizados, envie `/build-with-team update ensaio` no Claude Code ou `$build-with-team update ensaio` no Codex em uma sessão nova. Confira o custo estimado e escolha os revisores e especialistas. Cada um avalia uma mudança com erros propositais e outra correta. O placar mostra erros que passaram despercebidos e falsos alarmes. Só os ajustes aprovados mudam as regras.
+
+<details>
+<summary>O que o ensaio cria e remove</summary>
+
+O [procedimento do ensaio](skills/build-with-team/references/comum.md#team-rehearsal) cria worktrees temporárias em `.build-with-team/ensaio/` e acrescenta `/.build-with-team/` às exclusões locais do Git, se necessário. Ele executa os comandos de validação configurados. A limpeza remove as worktrees do ensaio e executa `git worktree prune`, que também pode limpar registros vencidos de outras worktrees ausentes. A exclusão permanece. No modo só pelo chat, o arquivo `ensaio.json` fica como gabarito.
+
+</details>
+
 ## Retro do time
 
 Depois de algumas features, ou no fim de uma sessão grande:
@@ -126,6 +163,14 @@ A retro junta três fontes: o histórico que o laço anota em cada feature, a se
 - modelo e esforço que combinem com o uso.
 
 Cada proposta vem com a evidência. Você acompanha tudo num painel ao lado, como no setup e no update: o que aconteceu, as propostas numeradas, as que entram e as regras novas ou que saem, dentro do cartão de cada agent. Você escolhe o que entra, vê o rascunho final e aprova; no fim, um botão no painel abre o show do time. A retro nunca mexe em código, lint, CI, `CLAUDE.md` nem `AGENTS.md`, e o que você recusar só volta com evidência nova. O laço avisa no resumo quando uma feature deu material para a retro.
+
+### Da decisão à próxima revisão
+
+1. Leia o [exemplo de proposta de UX](assets/pt-BR/proposal.png). A regra antiga permitia que o foco fosse para a próxima senha. A nova aponta o filtro como destino.
+2. Aceite, ajuste ou dispense a proposta. Confira a redação exata antes de aprovar o rascunho. [Acompanhe o painel](#retro) para ver onde o time registra a mudança.
+3. Em uma sessão nova, abra o `show` e confira a regra atualizada. A simulação ilustra o fluxo. Para testar os pareceres, peça um [ensaio dos revisores](#ensaio-dos-revisores) à parte. [Compare os dois pareceres do Fila Clara](README.pt-BR.md#um-time-que-evolui).
+
+As mudanças valem para os arquivos do time neste projeto. A Retro não treina o modelo nem altera a skill instalada nos outros projetos.
 
 ## Permissões e aceite
 
@@ -170,3 +215,55 @@ Para quem mexe na skill:
 - `node --test scripts/verificar-codex.mjs scripts/verificar-fluxo-codex.mjs` exercita o suporte ao Codex, incluindo agentes, painel temporário, instalação e histórico. Esses testes também rodam na conferência de setup.
 
 O piloto com modelos é separado e pode consumir créditos. Consulte os cenários e custos antes de executar `sh scripts/piloto/rodar.sh claude` ou `sh scripts/piloto/rodar.sh codex`. O piloto usa o Claude para simular as respostas em ambos os casos. O conjunto padrão do Codex cobre `setup` e `taxa`. Os demais cenários padrão do Claude estão no [script do piloto](scripts/piloto/rodar.sh). Confira os registros para entender os resultados de cada cenário.
+
+## Demonstrações no navegador
+
+As demonstrações usam o exemplo do Fila Clara. Em telas estreitas, você vê os detalhes de cada decisão. Responda pelo chat e acompanhe os passos no painel.
+
+### Setup
+
+A recepção usa o teclado, por isso o time sugere um revisor de UX. Você pode aceitá-lo, limitar sua atuação ou deixá-lo de fora antes de salvar.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/setup.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/setup-mobile.gif">
+  <img src="assets/pt-BR/setup-panel.gif" width="100%" alt="O Setup sugere uma revisão de UX para a fila operada pelo teclado.">
+</picture>
+
+[Voltar à demonstração](README.pt-BR.md#acompanhe-o-time-no-navegador)
+
+### Show
+
+Amplie o cartão do revisor de UX e abra os detalhes para ver quando ele participa. Simule o fluxo para ver quais revisões acontecem em paralelo. A simulação usa um exemplo e não chama agentes.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-agent.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/show-mobile.gif">
+  <img src="assets/pt-BR/show-panel.gif" width="100%" alt="Mapa do time, detalhes do revisor de UX e simulação da revisão paralela.">
+</picture>
+
+[Voltar à demonstração](README.pt-BR.md#acompanhe-o-time-no-navegador)
+
+### Update
+
+O time ganha um especialista em fidelidade visual para mudanças nas telas que têm um protótipo aprovado. Confira o que entra no rascunho antes de aprovar.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/pt-BR/specialist.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/update-mobile.gif">
+  <img src="assets/pt-BR/update.gif" width="100%" alt="O time recebe um especialista com uma condição de entrada e verificações próprias.">
+</picture>
+
+[Voltar à demonstração](README.pt-BR.md#acompanhe-o-time-no-navegador)
+
+### Retro
+
+A proposta troca uma regra vaga sobre foco por um destino preciso. Você pode pedir um ajuste, aceitar a mudança ou manter a regra anterior. Confira o texto final antes de salvar.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/pt-BR/proposal.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/retro-mobile.gif">
+  <img src="assets/pt-BR/retro-panel.gif" width="100%" alt="A evidência, as opções e a regra salva para a próxima revisão.">
+</picture>
+
+[Voltar à demonstração](README.pt-BR.md#acompanhe-o-time-no-navegador)

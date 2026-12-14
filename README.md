@@ -1,103 +1,125 @@
 <h1 align="center"><img src="assets/branding/banner.svg" width="100%" alt="Build with Team for Claude Code and OpenAI Codex"></h1>
 
-<p align="center"><strong>Your AI development team, tailored to your codebase.</strong></p>
+<p align="center"><strong>Your project evolves. Your AI team should too.</strong></p>
 
-Build a team of specialized AI agents that understands your project, reviews code and tests in parallel, and evolves with every retrospective you approve.
-
-From specification to delivery, you stay in control.
+Build with Team recommends specialized agents for your project in **Claude Code** and **OpenAI Codex**. Explore the proposal in your browser. Accept, adjust or decline suggestions. With Retro, the lessons you approve become checks for the next feature.
 
 <p align="center">
   <strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a> ·
   <a href="#quick-start">Quick start</a> · <a href="#meet-your-team">Meet your team</a> ·
-  <a href="#a-team-that-improves">Retro</a> · <a href="HOW-IT-WORKS.md">Guide</a> · <a href="LICENSE">MIT</a>
+  <a href="#a-team-that-improves">Retro</a> · <a href="#follow-your-team-in-the-browser">Browser tour</a> · <a href="HOW-IT-WORKS.md">Guide</a> · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center"><a href="https://www.skills.sh/igortice/build-with-team/build-with-team"><img src="https://skills.sh/b/igortice/build-with-team" alt="Build with Team on skills.sh"></a></p>
 
 ## See it in action
 
-Watch a simulated feature move from your request to a verdict on each requirement.
+Follow a simulated feature from spec approval through parallel reviews to a verdict on each requirement.
 
-[![The spec goes to you for approval. The builder implements it, reviewers work in parallel and the team reports each result.](assets/simulacao-en.gif)](assets/simulacao-en.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="assets/en/flow-mobile.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-fluxo-en.png">
+  <source media="(max-width: 640px)" srcset="assets/en/feature-mobile.gif">
+  <img src="assets/simulacao-en.gif" width="100%" alt="The spec goes to you for approval. The builder implements it, reviewers work in parallel and the team reports each result.">
+</picture>
 
-[Open the full-size GIF](assets/simulacao-en.gif) · [Still image](assets/show-fluxo-en.png) · [See what changed after a real retrospective](#a-team-that-improves)
+[Original GIF with optional acceptance](assets/simulacao-en.gif) · [Still image](assets/show-fluxo-en.png) · [See what changed after a real retrospective](#a-team-that-improves)
 
 ## Quick start
 
-### 1. Install in your terminal
-
-In a Git project with Node.js 22.20 or later, install **one skill with five modes**. Choose your client in the installer.
+In a Git project with Node.js 22.20 or later, install **one skill for all five modes**. Choose Claude Code, OpenAI Codex or both in the installer.
 
 ```bash
 npx skills add igortice/build-with-team --skill build-with-team
 ```
 
-### 2. Create your team
+Send `/build-with-team setup` in **Claude Code** or `$build-with-team setup` in **Codex**. Choose the browser panel to follow along. Answer in chat, check the proposed roles and commands, then approve the draft when you're ready.
 
-From here on, send commands in your chosen client’s **chat**.
-
-| Claude Code | OpenAI Codex |
-| --- | --- |
-| `/build-with-team setup` | `$build-with-team setup` |
-
-Review the roles, rules and validation commands before approving the draft. Once you save the team, open a fresh session in a trusted project in Codex. In Claude Code, restart when prompted.
-
-### 3. Explore your team
+Open a fresh session in a trusted project in Codex. In Claude Code, restart when prompted. Try `show` to explore the team, then give it a small feature.
 
 | Claude Code | OpenAI Codex |
 | --- | --- |
 | `/build-with-team show` | `$build-with-team show` |
-
-Select an agent to inspect its rules or simulate a feature without changing your project’s code.
-
-### 4. Build your first feature
-
-Replace the queue example with a small request from your project. Review and approve the criteria before implementation.
-
-| Claude Code | OpenAI Codex |
-| --- | --- |
 | `/build-with-team build add a pending-only filter to the queue` | `$build-with-team build add a pending-only filter to the queue` |
 
 [Upgrading from five separate skills?](HOW-IT-WORKS.md#upgrading) · [All commands](#commands)
 
-## Why Build with Team?
+## Why I built this
 
-**Catch a misunderstanding before implementation.** If refunds require manual approval, the spec writer can flag a conflict in a request to automate refunds. You decide how to proceed.
+I could already get several agents to work together on a feature. But when the project changed, I was still the one reminding each reviewer what we'd learned last time.
 
-**See who checked each requirement.** A passing test and a keyboard interaction someone witnessed are different evidence. The report tells you which checks passed, which need changes and which still need a person.
+If a review missed something, I wanted to change what the reviewer checked next time. If the project grew into a new domain, I wanted to bring in someone who knew what to look for. That's why I built Build with Team.
 
-**Keep decisions across sessions.** A reviewer can check the same business rule on the next feature, even when you start a new chat. You control which rules stick.
+## A team that improves
+
+**What will your reviewer do differently next time?**
+
+In Fila Clara, a demo reception app, staff use the keyboard to call tickets. With **Pending only** on, completing ticket A01 removes its row. Should focus jump to the next ticket or go back to the filter?
+
+The UX reviewer accepted any usable control. We told the team which one mattered. In `retro` we approved a more precise rule.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/en/evolution-mobile.svg">
+  <img src="assets/en/evolution.svg" width="100%" alt="From a feature to the next review. You can edit, approve or decline a proposed rule. Only approved changes reach the team.">
+</picture>
+
+We opened a **fresh Codex session** and gave the reviewer two scenarios without repeating the rule.
+
+| Where focus landed | UX reviewer’s verdict |
+| --- | --- |
+| On the action for the next ticket, A03 | **Changes requested.** The button worked, but it was the wrong destination. |
+| Back on **Pending only** | **Passed.** Focus returned to the filter. |
+
+The project keeps approved rules in `.agents/team/`. Retro can also recommend retiring a noisy rule, adding a specialist or automating a repeated check. If someone needs to write a new test, that becomes a separate task.
+
+You choose which proposals to keep and approve the final draft. A declined suggestion needs new evidence to come back.
+
+[Read the illustrated proposal](assets/en/proposal.png) · [Watch the focus change](assets/en/retro.gif) · [How Retro selects proposals](HOW-IT-WORKS.md#retrospectives)
 
 ## Meet your team
 
-Setup reads the repository with your permission. It proposes three agents to start with. The current session acts as the builder.
+**Start with a recommendation.** With your permission, Setup reads the project and explains which risks it found. Three agents cover the basics. A spec writer defines what to build. Two independent reviewers check the code and the tests in parallel. Your current session implements the feature.
 
-| Role | Question it answers |
+> **Example recommendation**<br>
+> The front desk operates the queue by keyboard. Add a UX reviewer for changes to the queue and keyboard navigation. This change only affects how tickets appear, so I'd skip a separate data reviewer for now.
+
+Take the recommended setup, go through the choices individually or describe a different team. You can change the roles, models and checks before saving. With `update`, you can revisit those decisions as the project grows.
+
+### Add your own specialists
+
+The [starter catalog](skills/build-with-team/references/lentes.md) covers UX, security, data, concurrency, AI prompts and n8n. If a risk falls outside it, the team can suggest a new specialist. You decide when that reviewer joins and what counts as a problem.
+
+**Imagine a checkout that passes its tests.** The approved prototype keeps the Confirm button visible while the customer types. In a screenshot at 390 px, the keyboard covers it. A custom visual reviewer with both references can request a fix before the feature ships.
+
+> **Example finding · Visual fidelity**<br>
+> The customer has to dismiss the keyboard to confirm the order. Keep Confirm visible as specified and provide a new screenshot with the keyboard open.
+
+A payments specialist might flag a duplicate charge on a retried event. A scheduling specialist might catch a deadline that includes a holiday. You can describe these rules in your own words.
+
+[Set up a custom reviewer](HOW-IT-WORKS.md#custom-specialists) · [See the proposed team](assets/en/setup.gif)
+
+## Follow your team in the browser
+
+When you choose the visual walkthrough, the skill opens a panel in your client or browser. Answer in chat and follow the changes step by step. These demos use the real HTML panels with sample data and replies.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/en/proposal.png">
+  <source media="(max-width: 640px)" srcset="assets/en/browser-tour-mobile.gif">
+  <img src="assets/en/browser-tour.gif" width="100%" alt="Setup explains each role, Show opens the UX reviewer, Update adds a visual reviewer and Retro compares two focus rules.">
+</picture>
+
+| Walkthrough | What to look for |
 | --- | --- |
-| Spec writer | What should the feature do, and how will we know it works? |
-| Builder · your session | What needs to change to meet the approved criteria? |
-| Code reviewer | Does the change meet the spec and follow this project's rules? |
-| Test reviewer | Would these tests catch a broken implementation? |
-| Specialist · optional | Does the change affect an area such as accessibility, security or data integrity? |
-| Acceptance agent · optional | What can I verify in the running local app with the access you approved? |
+| [Setup](HOW-IT-WORKS.md#setup) | See why the team recommends a reviewer and check the draft before saving. |
+| [Show](HOW-IT-WORKS.md#show) | Open an agent, inspect its rules and simulate the workflow without calling reviewers. |
+| [Update](HOW-IT-WORKS.md#update) | Compare the current team with a draft that adds a visual specialist. |
+| [Retro](HOW-IT-WORKS.md#retro) | See the evidence, what accepting or declining means and which rule will change. |
 
-### Built for your project
-
-A queue interface might need a UX reviewer to check keyboard focus. A checkout service might need a security reviewer to check who can access an order. Set when each specialist joins, choose models per role and review the final draft before saving.
-
-![Illustrated setup for a queue project. Three core agents gain a UX reviewer and an acceptance agent after approval.](assets/en/setup.gif)
-
-[Open an example setup draft](assets/setup-en.png) · [Learn how to rehearse the team](HOW-IT-WORKS.md#rehearse-the-team)
-
-### Explore the panel
-
-Use `show` to trace a feature, inspect an agent's rules and models, or simulate the workflow. These two panel views show the team and an open reviewer.
-
-[![Team overview followed by a security reviewer's responsibilities and checks.](assets/en/show.gif)](assets/en/show.gif)
-
-[Enlarge the demo](assets/en/show.gif) · [Full workflow](assets/show-fluxo-en.png) · [Inside the reviewer](assets/show-agent-en.png)
+[Full setup draft](assets/setup-en.png) · [Team map](assets/show-fluxo-en.png) · [Inside a reviewer](assets/show-agent-en.png) · [Sample retrospective](assets/retro-en.png)
 
 ## How it works
+
+**You approve the criteria before the build.** If refunds need manual approval and you request automatic refunds, the spec writer can flag the conflict. You decide whether to change the request, allow an exception or revise the business rule.
 
 <picture>
   <source media="(max-width: 640px)" srcset="assets/en/flow-mobile.svg">
@@ -108,17 +130,11 @@ Use `show` to trace a feature, inspect an agent's rules and models, or simulate 
 
 \* Specialists, a final validation command and the acceptance agent are optional. Specialists join when their conditions match. The builder gets up to two rounds of fixes. Once the required checks pass, the acceptance agent can try the local app. You see the evidence and decide whether to open a pull request.
 
-## A team that improves
+The report separates passing checks from observations in the running app. If a screen still needs someone to try it, you'll see which requirement is pending.
 
-**Where should keyboard focus go when the last ticket disappears?**
+### Test your reviewers
 
-In Fila Clara, a sample reception queue, the original UX rule said to keep focus on a usable control. Our feedback identified the exact control. We approved the new rule in `retro` and asked the reviewer again in a fresh Codex session.
-
-![Illustration of the Fila Clara rule. When the last ticket leaves the queue, focus returns to Pending only.](assets/en/retro.gif)
-
-The reviewer named the **Pending only** button and said to request changes if focus went elsewhere. The rule lives in the project's team files. You can inspect or change it with `update`.
-
-[See a sample retrospective](assets/retro-en.png) · [How proposals are selected](HOW-IT-WORKS.md#retrospectives)
+Can your specialist spot a mistake and let a correct change through? An optional [team rehearsal](HOW-IT-WORKS.md#rehearse-the-team) gives the reviewers a deliberate violation and a clean change in temporary Git worktrees. Inspect missed issues and false alarms, then decide whether to adjust the rules.
 
 ## Claude Code and OpenAI Codex
 
@@ -127,7 +143,7 @@ We exercised all five modes locally in two disposable projects. These English pa
 | Claude Code · Pedido Fácil | OpenAI Codex · Fila Clara |
 | --- | --- |
 | [![Checkout team with a security reviewer and command-based acceptance.](assets/en/claude.png)](assets/en/claude.png) | [![Queue team with a UX reviewer and on-screen acceptance.](assets/en/codex.png)](assets/en/codex.png) |
-| Answer in chat. Follow the side panel or refresh the external browser after each choice. | Submit a card when available or answer in chat. The temporary local panel refreshes as you go. |
+| Answer in chat. Follow the side panel. If the browser opens a local file, refresh it after each choice. | Submit a card when available or answer in chat. The temporary local panel refreshes as you go. |
 | Agent files in `.claude/agents/` | Agent files in `.codex/agents/` |
 
 In the Fila Clara run, the Codex CLI offered text choices. An authorized operator checked the app in the Codex Desktop browser. We recorded that evidence separately from the agent's own checks.
@@ -148,7 +164,7 @@ Send these in chat. The feature can also be a path to an existing spec.
 
 - Inspect the proposed commands and permissions. Agents may inherit session access. Keep the temporary [Codex panel](skills/build-with-team/references/codex.md) URL private.
 - Use a local app, test data and explicitly approved actions for [acceptance](skills/build-with-team/references/comum.md#acceptance-safety). A screen check stays pending until someone verifies it.
-- The [Snyk report from December 3, 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged deferred warnings in an earlier version. The [current workflow](skills/build-with-team/modes/build.md) reports security warnings immediately. [Reassessment request](https://github.com/vercel-labs/skills/issues/3061)
+- On December 13, 2026, [Snyk](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged test credentials, third-party content and local configuration changes. The report did not identify a commit. Review the [access safeguards](skills/build-with-team/references/acesso.md), [agent instructions](skills/build-with-team/SKILL.md#common-rules) and [files the skill writes](HOW-IT-WORKS.md#project-files). [Reassessment request](https://github.com/vercel-labs/skills/issues/3061)
 
 ## FAQ
 
@@ -160,8 +176,12 @@ Send these in chat. The feature can also be a path to an existing spec.
 
 **Can I work without the panel?** Yes. Choose chat only during setup. Visual acceptance still requires access to the app.
 
+## Inspiration and acknowledgments
+
+I drew on [Matt Pocock’s Retro](https://github.com/mattpocock/skills/blob/main/skills/engineering/retro/SKILL.md) for learning from past sessions, [Google’s work on specialized subagents](https://developers.googleblog.com/en/subagents-have-arrived-in-gemini-cli/) for delegating distinct responsibilities, and [ZazenCodes’ software factory](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code) for coordinating a feature from spec to review.
+
 ## Contributing
 
 [Run the local checks](HOW-IT-WORKS.md#testing) or [report an issue](https://github.com/igortice/build-with-team/issues). Include the client, mode and a minimal example with private details removed.
 
-Inspired by [zazencodes’ software factory](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code). [MIT license](LICENSE) · [Third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)
+[MIT license](LICENSE) · [Third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)

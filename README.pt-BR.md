@@ -1,105 +1,125 @@
 <h1 align="center"><img src="assets/branding/banner.svg" width="100%" alt="Build with Team para Claude Code e OpenAI Codex"></h1>
 
-<p align="center"><strong>Um time de desenvolvimento com IA sob medida para o seu projeto.</strong></p>
+<p align="center"><strong>Seu projeto evolui. Seu time de IA também deveria evoluir.</strong></p>
 
-Monte um time de agentes especializados que conhece seu projeto, revisa código e testes em paralelo e evolui a cada retrospectiva que você aprova.
-
-Da especificação à entrega, você decide o que entra no projeto.
+O Build with Team sugere especialistas para o seu projeto no **Claude Code** e no **OpenAI Codex**. Explore a proposta no navegador. Você pode aceitar, ajustar ou recusar cada sugestão. Com a Retro, as lições que você aprova orientam a próxima revisão.
 
 <p align="center">
   <a href="README.md">English</a> · <strong>Português (Brasil)</strong> ·
   <a href="#primeiros-passos">Primeiros passos</a> · <a href="#conheça-o-time">Conheça o time</a> ·
-  <a href="#um-time-que-evolui">Retro</a> · <a href="COMO-FUNCIONA.md">Guia</a> · <a href="LICENSE">MIT</a>
+  <a href="#um-time-que-evolui">Retro</a> · <a href="#acompanhe-o-time-no-navegador">Painéis</a> · <a href="COMO-FUNCIONA.md">Guia</a> · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center"><a href="https://www.skills.sh/igortice/build-with-team/build-with-team"><img src="https://skills.sh/b/igortice/build-with-team" alt="Build with Team no skills.sh"></a></p>
 
 ## Veja em ação
 
-Acompanhe a simulação de uma entrega, do pedido inicial ao resultado de cada requisito.
+Na simulação, você aprova a especificação, os agentes revisam código e testes em paralelo e o time mostra o resultado de cada requisito.
 
-[![Você aprova a especificação, a sessão implementa, os revisores trabalham em paralelo e o time apresenta os resultados.](assets/simulacao.gif)](assets/simulacao.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="assets/pt-BR/flow-mobile.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-fluxo.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/feature-mobile.gif">
+  <img src="assets/simulacao.gif" width="100%" alt="Você aprova a especificação, a sessão implementa, os revisores trabalham em paralelo e o time apresenta os resultados.">
+</picture>
 
-[Ampliar o GIF](assets/simulacao.gif) · [Imagem estática](assets/show-fluxo.png) · [Conhecer um caso real de retrospectiva](#um-time-que-evolui)
+[GIF original com aceite opcional](assets/simulacao.gif) · [Imagem estática](assets/show-fluxo.png) · [Conhecer um caso real de retrospectiva](#um-time-que-evolui)
 
 ## Primeiros passos
 
-### 1. Instale pelo terminal
-
-Em um projeto Git com Node.js 22.20 ou superior, instale **uma skill com cinco modos**. Selecione o cliente que você usa no instalador.
+Em um projeto Git com Node.js 22.20 ou superior, instale **uma skill para os cinco modos**. Selecione Claude Code, OpenAI Codex ou ambos no instalador.
 
 ```bash
 npx skills add igortice/build-with-team --skill build-with-team
 ```
 
-### 2. Monte seu time
+Envie `/build-with-team setup` no **Claude Code** ou `$build-with-team setup` no **Codex**. Escolha o painel no navegador para acompanhar. Responda pelo chat, confira os papéis e os comandos sugeridos e aprove o rascunho quando estiver pronto.
 
-A partir daqui, envie os comandos no **chat** do cliente escolhido.
-
-| Claude Code | OpenAI Codex |
-| --- | --- |
-| `/build-with-team setup` | `$build-with-team setup` |
-
-**Para usar português do Brasil desde o início**, acrescente `em português do Brasil` ao comando de Setup. Por exemplo, no Codex, envie `$build-with-team setup em português do Brasil`.
-
-Confira os papéis, as regras e os comandos de validação antes de aprovar o rascunho. No Codex, abra uma sessão nova no projeto confiável após salvar o time. No Claude Code, reinicie quando solicitado.
-
-### 3. Explore o painel
+Para começar em português, acrescente `em português do Brasil` ao pedido de Setup. Depois de salvar, abra uma sessão nova no projeto confiável no Codex. No Claude Code, reinicie quando solicitado. Explore o time com `show` e peça uma pequena funcionalidade.
 
 | Claude Code | OpenAI Codex |
 | --- | --- |
 | `/build-with-team show` | `$build-with-team show` |
-
-Selecione um agente para ver suas regras ou simule uma entrega sem alterar o código do projeto.
-
-### 4. Desenvolva sua primeira funcionalidade
-
-Troque o exemplo da fila por um pedido pequeno do seu projeto. Revise e aprove os critérios antes da implementação.
-
-| Claude Code | OpenAI Codex |
-| --- | --- |
 | `/build-with-team build mostrar só as senhas pendentes da fila` | `$build-with-team build mostrar só as senhas pendentes da fila` |
 
 [Já usava as cinco skills separadas?](COMO-FUNCIONA.md#instalar) · [Todos os comandos](#comandos)
 
-## Por que usar o Build with Team?
+## Por que criei o Build with Team
 
-**Identifique conflitos antes de implementar.** Se estornos exigem autorização manual, o agente de especificação pode apontar o conflito em um pedido para automatizá-los. Você decide como seguir.
+Eu já conseguia coordenar vários agentes na mesma entrega. Mas, conforme o projeto mudava, ainda cabia a mim lembrar cada revisor do que tínhamos aprendido na entrega anterior.
 
-**Saiba quem conferiu cada requisito.** Um teste aprovado e uma interação observada na tela são evidências diferentes. O resumo mostra o que passou, o que precisa de ajuste e o que ainda depende de uma pessoa.
+Se um problema passava pela revisão, eu queria mudar o que o revisor conferia dali em diante. Se surgia uma área nova no projeto, queria trazer para o time alguém que soubesse o que procurar. Foi por isso que criei o Build with Team.
 
-**Leve decisões para as próximas sessões.** Uma regra de negócio pode orientar o revisor na próxima entrega, mesmo em uma conversa nova. Você escolhe o que fica.
+## Um time que evolui
+
+**O que seu revisor vai fazer diferente na próxima entrega?**
+
+No Fila Clara, um aplicativo de demonstração, a recepção atende pelo teclado. Com o filtro **Só pendentes** ativo, a senha A01 desaparece da lista assim que é atendida. O foco deve ir para a próxima senha ou voltar ao filtro?
+
+Para o revisor de UX, qualquer controle utilizável servia. Explicamos qual era o destino certo e aprovamos uma regra mais precisa na `retro`.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/evolution-mobile.svg">
+  <img src="assets/pt-BR/evolution.svg" width="100%" alt="Da entrega à próxima revisão. Você pode ajustar, aprovar ou recusar uma proposta. Só as mudanças aprovadas entram no time.">
+</picture>
+
+Abrimos uma **sessão nova do Codex** e apresentamos dois cenários ao revisor sem repetir a regra.
+
+| Para onde foi o foco | Parecer do revisor de UX |
+| --- | --- |
+| Para o botão de atender a próxima senha, A03 | **Pediu correção.** O botão era utilizável, mas o destino estava errado. |
+| De volta ao filtro **Só pendentes** | **Aprovou.** O foco voltou ao filtro. |
+
+O projeto guarda as regras aprovadas em `.agents/team/`. A Retro também pode sugerir a remoção de uma regra que gera falsos alarmes, a criação de um especialista ou a automação de uma verificação recorrente. Se for preciso escrever um teste novo, isso vira uma tarefa separada.
+
+Você escolhe as propostas e aprova o rascunho final. Uma sugestão recusada só volta com novas evidências.
+
+[Leia a proposta ilustrada](assets/pt-BR/proposal.png) · [Veja o foco mudar](assets/pt-BR/retro.gif) · [Como a Retro escolhe as propostas](COMO-FUNCIONA.md#retro-do-time)
 
 ## Conheça o time
 
-Com sua autorização, o Setup lê o repositório e propõe três agentes iniciais. A própria sessão implementa a funcionalidade.
+**Comece pelas recomendações.** Com sua autorização, o Setup lê o projeto e explica os riscos que encontrou. Três agentes formam o time inicial. Um prepara a especificação e os outros dois revisam o código e os testes de forma independente. A sessão atual implementa a funcionalidade.
 
-| Papel | Pergunta que responde |
+> **Exemplo de sugestão**<br>
+> A recepção opera a fila pelo teclado. Recomendo um revisor de UX para mudanças na fila e na navegação por teclado. Como a mudança afeta só a exibição das senhas, deixaria o especialista em dados de fora por enquanto.
+
+Você pode aceitar a configuração recomendada, escolher item por item ou propor outro time. Ajuste papéis, modelos e verificações antes de salvar. Quando o projeto mudar, use `update` para rever essas decisões.
+
+### Crie seus próprios especialistas
+
+O [catálogo inicial](skills/build-with-team/references/lentes.md) cobre UX, segurança, dados, concorrência, prompts de IA e n8n. Quando nenhum desses papéis cobre um risco do projeto, o time pode sugerir um especialista novo. Você define quando ele participa e o que deve conferir.
+
+**Imagine uma tela de pagamento que passou nos testes.** No protótipo aprovado, o botão Confirmar fica visível durante a digitação. Na captura da tela com 390 px de largura, o teclado cobre o botão. Com acesso às duas referências, um especialista em fidelidade visual poderia pedir uma correção antes da entrega.
+
+> **Exemplo de parecer · Fidelidade visual**<br>
+> O cliente precisa fechar o teclado para confirmar o pedido. Mantenha o botão visível como prevê a especificação e apresente uma nova captura com o teclado aberto.
+
+Um especialista em pagamentos poderia identificar uma cobrança duplicada ao reprocessar um evento. Outro, em prazos, poderia perceber que o cálculo incluiu um feriado. Você descreve essas regras com suas próprias palavras.
+
+[Configure um especialista](COMO-FUNCIONA.md#especialistas-personalizados) · [Veja a proposta de time](assets/pt-BR/setup.gif)
+
+## Acompanhe o time no navegador
+
+Ao escolher o modo visual, a skill abre um painel no próprio cliente ou no navegador. Você responde no chat e acompanha cada mudança passo a passo. As demonstrações usam os painéis HTML da skill com dados e respostas de exemplo.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/pt-BR/proposal.png">
+  <source media="(max-width: 640px)" srcset="assets/pt-BR/browser-tour-mobile.gif">
+  <img src="assets/pt-BR/browser-tour.gif" width="100%" alt="O Setup explica cada papel, o Show abre o revisor de UX, o Update inclui um especialista visual e a Retro compara as regras de foco.">
+</picture>
+
+| Demonstração | O que observar |
 | --- | --- |
-| Agente de especificação | O que deve acontecer e como vamos conferir? |
-| Implementação · sua sessão | O que precisa mudar para atender aos critérios aprovados? |
-| Revisor de código | A mudança cumpre a especificação e respeita as regras do projeto? |
-| Revisor de testes | Os testes detectariam uma implementação incorreta? |
-| Especialista opcional | A mudança afeta acessibilidade, segurança ou integridade dos dados? |
-| Agente de aceite opcional | O que consigo confirmar no aplicativo local com os acessos aprovados? |
+| [Setup](COMO-FUNCIONA.md#setup) | Entenda por que um revisor foi sugerido e confira o rascunho antes de salvar. |
+| [Show](COMO-FUNCIONA.md#show) | Abra um agente, consulte as regras e simule o fluxo sem acionar os revisores. |
+| [Update](COMO-FUNCIONA.md#update) | Compare o time atual com a proposta que inclui um especialista visual. |
+| [Retro](COMO-FUNCIONA.md#retro) | Veja a evidência, as consequências de aceitar ou recusar e a regra que vai mudar. |
 
-### Um time para cada projeto
-
-Uma fila de atendimento pode precisar de um especialista em UX para verificar o foco do teclado. Um serviço de compras pode exigir um revisor de segurança para conferir quem acessa um pedido. Defina quando cada especialista entra, escolha os modelos por papel e revise o rascunho antes de salvar.
-
-![Exemplo ilustrado de configuração. Aos três agentes iniciais se juntam uma lente de UX e um agente de aceite.](assets/pt-BR/setup.gif)
-
-[Abrir um rascunho de configuração](assets/setup.png) · [Entender o ensaio do time](COMO-FUNCIONA.md#da-proposta-à-entrega)
-
-### Explore o painel
-
-Use `show` para acompanhar o caminho de uma entrega, inspecionar regras e modelos ou simular uma funcionalidade. A demonstração alterna entre a visão geral e os detalhes de um revisor.
-
-[![Visão geral do time e detalhes das verificações do especialista em segurança.](assets/pt-BR/show.gif)](assets/pt-BR/show.gif)
-
-[Ampliar a demonstração](assets/pt-BR/show.gif) · [Fluxo completo](assets/show-fluxo.png) · [Por dentro do revisor](assets/show-agent.png)
+[Rascunho do Setup](assets/setup.png) · [Mapa do time](assets/show-fluxo.png) · [Por dentro de um revisor](assets/show-agent.png) · [Exemplo de retrospectiva](assets/retro.png)
 
 ## Como funciona
+
+**Você aprova os critérios antes da implementação.** Se os estornos exigem autorização manual e você pede para automatizá-los, o agente de especificação pode apontar o conflito. Você decide se muda o pedido, abre uma exceção ou revê a regra de negócio.
 
 <picture>
   <source media="(max-width: 640px)" srcset="assets/pt-BR/flow-mobile.svg">
@@ -110,17 +130,11 @@ Use `show` para acompanhar o caminho de uma entrega, inspecionar regras e modelo
 
 \* Especialistas, comando de validação final e agente de aceite são opcionais. Cada especialista entra conforme as regras do seu papel. A sessão tem até duas rodadas de correção. Quando as verificações exigidas passam, o agente de aceite pode usar o aplicativo local. Você recebe as evidências e decide se abre o PR ou MR.
 
-## Um time que evolui
+O resumo separa o que passou nos testes do que alguém observou no aplicativo em execução. Se uma tela ainda precisa ser verificada, você vê qual requisito ficou pendente.
 
-**Para onde vai o foco do teclado quando a última senha desaparece?**
+### Coloque os revisores à prova
 
-No Fila Clara, um projeto de demonstração para recepção, a regra original de UX pedia que o foco permanecesse em um controle utilizável. Indicamos qual deveria ser esse controle. Aprovamos a regra na `retro` e consultamos o revisor em uma sessão nova do Codex.
-
-![Exemplo ilustrado do Fila Clara. Ao esvaziar a fila, o foco volta ao botão Só pendentes.](assets/pt-BR/retro.gif)
-
-O revisor indicou o botão **Só pendentes** e disse que pediria correção se o foco fosse para outro lugar. A regra fica nos arquivos do time no projeto. Você pode consultá-la no painel e ajustá-la com `update`.
-
-[Ver uma retrospectiva](assets/retro.png) · [Como o time escolhe propostas](COMO-FUNCIONA.md#retro-do-time)
+O especialista percebe um erro e deixa passar uma mudança correta? No [ensaio opcional do time](COMO-FUNCIONA.md#ensaio-dos-revisores), os revisores recebem uma mudança com uma violação proposital e outra correta em worktrees temporárias do Git. O placar mostra erros que passaram despercebidos e falsos alarmes. Você decide quais regras ajustar.
 
 ## Claude Code e OpenAI Codex
 
@@ -129,7 +143,7 @@ Exercitamos os cinco modos em dois projetos locais descartáveis. Selecione uma 
 | Claude Code · Pedido Fácil | OpenAI Codex · Fila Clara |
 | --- | --- |
 | [![Time do checkout com revisão de segurança e aceite por comando.](assets/pt-BR/claude.png)](assets/pt-BR/claude.png) | [![Time da fila com revisão de UX e aceite na tela.](assets/codex-fila-clara.png)](assets/codex-fila-clara.png) |
-| Responda no chat. Acompanhe o painel lateral ou recarregue a página no navegador externo a cada escolha. | Envie sua resposta pelo cartão quando disponível ou responda no chat. O painel local temporário é atualizado automaticamente. |
+| Responda no chat. Acompanhe o painel lateral. Se o navegador abrir um arquivo local, recarregue a página a cada escolha. | Envie sua resposta pelo cartão quando disponível ou responda no chat. O painel local temporário é atualizado automaticamente. |
 | Agentes em `.claude/agents/` | Agentes em `.codex/agents/` |
 
 No Fila Clara, o Codex CLI apresentou as escolhas em texto. Um operador autorizado conferiu o aplicativo no navegador do Codex Desktop. Registramos essa evidência separadamente das verificações do próprio agente.
@@ -150,7 +164,7 @@ Envie pelo chat. Você também pode informar o caminho de uma especificação ex
 
 - Confira comandos e permissões. Os agentes podem herdar os acessos da sessão. Mantenha privada a URL temporária do [painel do Codex](skills/build-with-team/references/codex.md).
 - Use aplicativo local, dados de teste e ações aprovadas no [aceite](skills/build-with-team/references/comum.md#acceptance-safety). Uma interação na tela fica pendente até que alguém a verifique.
-- A [auditoria da Snyk de 3 de dezembro de 2026](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) apontou avisos adiados numa versão anterior. O [fluxo atual](skills/build-with-team/modes/build.md) comunica alertas de segurança imediatamente. [Pedido de reavaliação](https://github.com/vercel-labs/skills/issues/3061)
+- Em 13 de dezembro de 2026, a [Snyk](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) apontou riscos no uso de credenciais de teste, no conteúdo de terceiros e nas alterações de configuração local. O relatório não identificava o commit. Consulte as [proteções de acesso](skills/build-with-team/references/acesso.md), as [instruções dos agentes](skills/build-with-team/SKILL.md#common-rules) e os [arquivos que a skill grava](COMO-FUNCIONA.md#o-que-fica-no-projeto). [Pedido de reavaliação](https://github.com/vercel-labs/skills/issues/3061)
 
 ## Perguntas frequentes
 
@@ -162,8 +176,12 @@ Envie pelo chat. Você também pode informar o caminho de uma especificação ex
 
 **Dá para trabalhar sem o painel?** Sim. Escolha só o chat durante a configuração. O aceite visual ainda exige acesso ao aplicativo.
 
+## Inspirações e agradecimentos
+
+Para aprender com sessões anteriores, me inspirei na [Retro do Matt Pocock](https://github.com/mattpocock/skills/blob/main/skills/engineering/retro/SKILL.md). A divisão de responsabilidades teve como referência o [trabalho do Google com subagentes especializados](https://developers.googleblog.com/en/subagents-have-arrived-in-gemini-cli/). A [fábrica de software do ZazenCodes](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code) me inspirou a coordenar a entrega da especificação à revisão.
+
 ## Como contribuir
 
 [Execute as verificações locais](COMO-FUNCIONA.md#testar-a-skill) ou [relate um problema](https://github.com/igortice/build-with-team/issues). Informe o cliente, o modo e um exemplo mínimo sem dados privados.
 
-Inspirado na [fábrica de software do zazencodes](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code). [Licença MIT](LICENSE) · [Avisos de terceiros](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)
+[Licença MIT](LICENSE) · [Avisos de terceiros](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)
