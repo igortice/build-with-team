@@ -23,7 +23,13 @@ The setup writes `.agents/team/negocio.md` from this template, with the user's a
 - **Only what the user confirmed.** A rule comes in when the user chooses it or writes it on a card, or when the user accepts a proposal from the retro. The exploration only suggests, with the evidence.
 - **The source of each rule:** the path of the doc the rule came from (`README.md`, `docs/…`), "dito pelo usuário em <data>" or, for a rule that came from the retro, "retro de <data>: <evidência>".
 - **Business rules, not code rules.** "Estorno é sempre manual" belongs to the business; "dinheiro em centavos" is a code convention, which stays in `AGENTS.md` and in the reviewers' rules. When in doubt, the rule stays where the user recognizes it.
-- **Empty is valid.** With no rules or with nothing out of scope, write "Nenhuma ainda." and say that the retro may propose.
+- **Empty sections.** Keep the heading and use exactly one plain line, `Nenhuma ainda.` in Portuguese or `None yet.` in English. No bullet, number or explanation. In the draft keep the corresponding array empty. Tell the user in chat that a retro can add items later.
+
+## Generate the staged file
+
+In Setup, or when the user approved a business change in Update or Retro, save the final draft in the private session first. From the same checkout, with the same temporary root, use `node "$S/codex.mjs" negocio "$D"` **before writing team.json**. Here S is the skill's scripts directory and D is the directory returned by `preparar`. This works in Claude Code and Codex. It writes only `D/pacote/.agents/team/negocio.md`. It does not approve or install anything. Review the generated text, then run the normal package checks.
+
+The generator supplies Portuguese or English headings. For other team languages, use the localized template manually with the same order and the English empty marker. Keep confirmed text in the team's language. Leave an unchanged file untouched, including on language-only updates. If there is a conflicting staged edit, review it. Never discard work to force regeneration.
 
 ## In the page's draft
 The `negocio` field of the draft is `{"produto", "regras": [], "fora_do_escopo": []}`, with the same content: each item of `regras` is the whole line of the rule, without the number, with the source in parentheses. `negocio.md` is written again from that field. The page's `negocio` step shows these three blocks.

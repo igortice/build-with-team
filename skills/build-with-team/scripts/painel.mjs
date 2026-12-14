@@ -1,5 +1,6 @@
 // Servidor temporário do painel do Codex. Só há uma página, sem diretório público,
 // rota de escrita, processo em segundo plano ou dependência de um perfil de navegador.
+import { exigirSemSegredos } from './segredos.mjs';
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { constants, openSync, closeSync, fstatSync, readFileSync, realpathSync, lstatSync } from 'node:fs';
@@ -12,6 +13,7 @@ function lerPagina(arquivo) {
   try {
     if (!fstatSync(fd).isFile()) throw new Error('Expected a regular HTML file.');
     const html = readFileSync(fd, 'utf8');
+    exigirSemSegredos(html);
     const versao = createHash('sha256').update(html).digest('hex');
     return { html, versao };
   } finally { closeSync(fd); }

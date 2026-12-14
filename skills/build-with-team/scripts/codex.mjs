@@ -1,6 +1,10 @@
 #!/usr/bin/env node
-// Fluxo do Codex. A sessão e o pacote ficam privados e fora do checkout.
+// Painel do Codex e instalador local compartilhado com Claude Code. A sessão e o pacote ficam privados e fora do checkout.
 // Só instalar e anotar escrevem no projeto. O diretório alvo vem do Git, não do pacote.
+import { gerarNegocio } from './pacote.mjs';
+import { proporPermissoes } from './permissoes.mjs';
+import { exigirSemSegredos } from './segredos.mjs';
+import { conferirAcesso, jsonSeguro } from './conferir-acesso.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, linkSync, chmodSync, utimesSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
@@ -23,7 +27,7 @@ const falha = mensagem => { throw new Error(mensagem); };
 const hash = b => createHash('sha256').update(b).digest('hex');
 const git = (raiz, ...args) => execFileSync('git', ['-C', raiz, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const ler = path => readFileSync(path, 'utf8');
-const json = path => JSON.parse(ler(path));
+const json = path => jsonSeguro(ler(path));
 const existe = path => lstatSync(path, { throwIfNoEntry: false });
 const caminho = (base, nome) => {
   let alvo = base;
@@ -40,7 +44,7 @@ function projeto() {
   const comum = realpathSync(git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
   const principal = dirname(comum);
   const raiz = !existsSync(caminho(checkout, TIME + '/team.md')) && basename(comum) === '.git'
-    && existsSync(caminho(principal, TIME + '/team.md')) ? principal : checkout;
+    && existsSync(join(principal, '.git', 'HEAD')) ? principal : checkout;
   const exclude = caminho(comum, 'info/exclude');
   return { checkout, raiz, exclude };
 }
@@ -65,7 +69,7 @@ function arquivos(raiz) {
   }
   return lista;
 }
-const assinaturas = lista => Object.fromEntries([...lista].map(([p, b]) => [p, hash(b)]));
+const assinaturas = lista => Object.fromEntries([...lista].map(([p, b]) => [p, hash(b)]).sort());
 const lido = path => existe(path) ? readFileSync(path) : null;
 const mesmo = (a, b) => a == null ? b == null : b != null && a.equals(b);
 
@@ -95,6 +99,7 @@ function historico(raiz) {
   const alternativo = lido(local)?.toString('utf8') ?? '';
   const entradas = new Map();
   for (const corpo of [principal, alternativo]) {
+    exigirSemSegredos(corpo);
     for (const item of corpo.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m)) {
       const texto = item.trim(), chave = titulo(texto);
       // A cópia oficial já consolidada prevalece sobre a mesma entrada do fallback.
@@ -112,6 +117,7 @@ function guardar(path, dados) {
 function preparar(proj, modo) {
   if (!['setup', 'update', 'retro', 'show'].includes(modo)) falha('Expected setup, update, retro or show.');
   const { raiz, checkout, exclude } = proj;
+  conferirAcesso(join(raiz, TIME));
   const antes = arquivos(raiz);
   if (modo === 'setup' && antes.has(TIME + '/team.md')) falha('Team exists. Use update.');
   if (modo !== 'setup' && !antes.has(TIME + '/team.md')) falha('No team. Use setup.');
@@ -165,8 +171,8 @@ function mostrar(proj, s) {
   return { estado: 'preview', pagina };
 }
 
-function conferirRascunho(dir, dados, modo) {
-  const r = json(caminho(dir, 'rascunho.json'));
+function conferirRascunho(dir, dados, modo, texto) {
+  const r = jsonSeguro(texto);
   const h = caminho(dir, 'historico.json');
   if (existsSync(h)) {
     const pagina = json(h);
@@ -208,14 +214,50 @@ function conferirNegocio(dados, negocio, antes, depois) {
   }
 }
 
+// Gera apenas na sessão privada. Uma edição anterior no pacote precisa ser
+// resolvida por quem montou o rascunho, nunca substituída silenciosamente.
+function prepararNegocio(s) {
+  const r = json(caminho(s.dir, 'rascunho.json'));
+  const rel = TIME + '/negocio.md', alvo = caminho(s.pacote, rel);
+  const atual = lido(alvo), novo = Buffer.from(gerarNegocio(r));
+  conferirNegocio(r, r.negocio, atual, novo);
+  if (!mesmo(atual, novo)) {
+    if ((atual ? hash(atual) : undefined) !== s.info.anterior[rel]) {
+      falha('Business file changed in the package. Review it before regenerating.');
+    }
+    if (atual) substituir(alvo, atual, novo);
+    else guardar(alvo, novo);
+  }
+  return { estado: 'staged', arquivo: rel };
+}
+
 // As áreas versionadas continuam visíveis no Git, incluindo arquivos novos.
 function exclusoes(raiz) {
   return ['.agents/team/', '.codex/agents/team_*.toml', '.claude/agents/team-*.md', '/.build-with-team/']
     .filter(l => !git(raiz, 'ls-files', '--', l.replace(/^\//, '')));
 }
 
-function assinaturaInstalacao(s, lista) {
-  return hash(JSON.stringify([s.info, assinaturas(lista), hash(ler(caminho(s.dir, 'rascunho.json')))]));
+// Não ler configurações do Claude sem uma proposta opcional explícita.
+const AJUSTES = '.claude/settings.local.json';
+function permissoes(raiz, s, dados, alteracoes) {
+  const pedido = lido(caminho(s.dir, 'permissoes.json'));
+  if (!pedido) return null;
+  const path = caminho(raiz, AJUSTES);
+  if (git(raiz, 'ls-files', '--', AJUSTES)) falha('Refusing tracked Claude settings.');
+  const antes = lido(path);
+  const config = antes ? jsonSeguro(antes.toString('utf8')) : {};
+  const plano = proporPermissoes(dados, jsonSeguro(pedido.toString('utf8')), config);
+  if (plano.adicionar.length) {
+    const depois = Buffer.from(JSON.stringify(plano.config, null, 2) + '\n');
+    alteracoes.push({ rel: AJUSTES, path, antes, depois });
+  }
+  return { adicionar: plano.adicionar, assinatura: [hash(pedido), antes && hash(antes)] };
+}
+
+// O recibo usa exatamente os dados que produziram o resumo. Não reabrir
+// os arquivos para assinar uma versão que a pessoa ainda não viu.
+function assinaturaInstalacao(s, lista, rascunho, ajustes) {
+  return hash(JSON.stringify([s.info, assinaturas(lista), hash(rascunho), ajustes?.assinatura]));
 }
 
 function verificar(proj, s, instalando = false) {
@@ -223,10 +265,15 @@ function verificar(proj, s, instalando = false) {
   const instalados = arquivos(raiz);
   if (!isDeepStrictEqual(assinaturas(instalados), assinaturas(arquivos(s.pacote)))) falha('Installation incomplete or changed.');
   const prova = caminho(s.dir, 'instalado.json');
-  const assinatura = assinaturaInstalacao(s, instalados);
-  if (!instalando && (!existsSync(prova) || json(prova).assinatura !== assinatura)) falha('No verified installation for this draft.');
   const dados = conferirTime(raiz);
-  conferirRascunho(s.dir, dados, s.info.modo);
+  const rascunho = ler(caminho(s.dir, 'rascunho.json'));
+  conferirRascunho(s.dir, dados, s.info.modo, rascunho);
+  const pendentes = permissoes(raiz, s, dados, []);
+  const assinatura = assinaturaInstalacao(s, instalados, rascunho, pendentes);
+  if (!instalando && (!existsSync(prova) || json(prova).assinatura !== assinatura)) falha('No verified installation for this draft.');
+  if (pendentes && (pendentes.adicionar.length || !git(raiz, 'check-ignore', '--', AJUSTES))) {
+    falha('Claude permissions missing or settings visible to Git.');
+  }
   const regras = ler(proj.exclude).split(/\r?\n/);
   for (const linha of exclusoes(raiz)) {
     if (!regras.includes(linha)) falha('Missing Git exclude: ' + linha);
@@ -239,12 +286,15 @@ function verificar(proj, s, instalando = false) {
 
 function planejar(proj, s, gerar) {
   const { raiz, exclude } = proj;
+  conferirAcesso(join(raiz, TIME));
   const anterior = arquivos(raiz);
   if (!isDeepStrictEqual(assinaturas(anterior), s.info.anterior) ||
       hash(lido(caminho(raiz, LOCAL)) ?? '') !== s.info.local) falha('Team changed since preparation. Review a new draft.');
   const pacote = arquivos(s.pacote);
+  conferirAcesso(join(s.pacote, TIME));
   const dados = conferirTime(s.pacote, gerar);
-  const negocio = conferirRascunho(s.dir, dados, s.info.modo);
+  const rascunho = ler(caminho(s.dir, 'rascunho.json'));
+  const negocio = conferirRascunho(s.dir, dados, s.info.modo, rascunho);
   const hist = historico(raiz).texto;
   const novoHist = pacote.get(HIST)?.toString('utf8') ?? '';
   if (s.info.modo === 'retro') {
@@ -281,16 +331,26 @@ function planejar(proj, s, gerar) {
   if (!alteracoes.some(x => x.rel === dadosRel) && alteracoes.some(x => x.rel.startsWith(TIME + '/') && x.rel.endsWith('.md'))) {
     alteracoes.push({ rel: dadosRel, path: caminho(raiz, dadosRel), antes: anterior.get(dadosRel), depois: pacote.get(dadosRel) });
   }
+  const ajustes = permissoes(raiz, s, dados, alteracoes);
   const antes = lido(exclude);
   const atual = antes?.toString('utf8') ?? '';
   const faltam = exclusoes(raiz).filter(l => !atual.split(/\r?\n/).includes(l));
+  if (ajustes) {
+    // Também proteger os arquivos temporários no caso de interrupção.
+    for (const sufixo of ['', '.*.tmp', '.*.tmp.original']) {
+      const regra = '/' + AJUSTES + sufixo;
+      if (!atual.split(/\r?\n/).includes(regra)) faltam.push(regra);
+    }
+  }
   if (faltam.length) {
     const depois = Buffer.from(atual + (atual && !atual.endsWith('\n') ? '\n' : '') + faltam.join('\n') + '\n');
     alteracoes.unshift({ rel: 'info/exclude', path: exclude, antes, depois });
   }
   alteracoes.sort((a,b) => Number(a.rel === dadosRel) - Number(b.rel === dadosRel));
-  const assinatura = hash(JSON.stringify([assinaturaInstalacao(s, arquivos(s.pacote)), hash(antes ?? ''), alteracoes.map(x => x.rel).sort()]));
+  const assinatura = hash(JSON.stringify([assinaturaInstalacao(s, pacote, rascunho, ajustes), hash(antes ?? ''),
+    alteracoes.map(x => [x.rel, x.depois && hash(x.depois)]).sort()]));
   return { assinatura, alteracoes, resumo: { estado: 'prepared', raiz, adicionaAoExclude: faltam,
+    ...(ajustes && { permissoes: ajustes.adicionar }),
     gravar: alteracoes.filter(x => x.depois).map(x => x.rel), remover: alteracoes.filter(x => !x.depois).map(x => x.rel) } };
 }
 
@@ -337,6 +397,11 @@ function instalar(proj, s, plano) {
       const pastas = [];
       for (let p = dirname(x.path); !existe(p); p = dirname(p)) pastas.unshift(p);
       for (const p of pastas) { mkdirSync(p, { mode: 0o700 }); criadas.push(p); }
+      if (x.rel === AJUSTES) {
+        for (const sufixo of ['', '.check.tmp', '.check.tmp.original']) {
+          if (!git(proj.raiz, 'check-ignore', '--', AJUSTES + sufixo)) falha('Claude settings must stay private.');
+        }
+      }
       x.original = existe(x.path);
       substituir(x.path, x.antes, x.depois, () => feitos.push(x));
     }
@@ -420,7 +485,7 @@ function main() {
   if (acao === 'preparar') return preparar(proj, arg);
   if (acao === 'historico') return historico(proj.raiz);
   if (acao === 'anotar') return anotar(proj.raiz, arg, flags.includes('--corrigir'));
-  if (!['conferir','pronto','instalar','verificar','mostrar','painel'].includes(acao)) falha('Expected preparar, painel, mostrar, conferir, pronto, instalar, verificar, historico or anotar.');
+  if (!['negocio','conferir','pronto','instalar','verificar','mostrar','painel'].includes(acao)) falha('Expected preparar, painel, mostrar, negocio, conferir, pronto, instalar, verificar, historico or anotar.');
   const s = sessao(proj, arg);
   if (acao === 'painel') return painel(proj, s);
   if (acao === 'mostrar') return mostrar(proj, s);
@@ -431,6 +496,7 @@ function main() {
     if (acao === 'instalar') return verificar(proj, s);
     falha('Session already installed. Prepare a new draft.');
   }
+  if (acao === 'negocio') return prepararNegocio(s);
   const plano = planejar(proj, s, acao === 'conferir');
   const recibo = caminho(s.dir, 'preparado.json');
   if (acao === 'conferir') {
@@ -441,6 +507,9 @@ function main() {
   if (!existsSync(recibo) || json(recibo).assinatura !== plano.assinatura) falha('Run conferir and review the current package first.');
   if (acao === 'pronto') return plano.resumo;
   if (plano.resumo.remover.length && !flags.includes('--remover')) falha('Review removals and explicitly approve them first.');
+  if (plano.resumo.permissoes?.length && !flags.includes('--permissoes')) {
+    falha('Review exact permissions and approve them separately before installation.');
+  }
   return instalar(proj, s, plano);
 }
 try { console.log(JSON.stringify(await main())); }

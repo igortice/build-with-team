@@ -159,6 +159,59 @@ test('aceite em inglês também distingue tela e comando', () => {
     assert.equal(show(['codex'], ['Browser'], 'tela').nos.at(-2).sub, 'on screen');
   } finally { usarIdioma('pt-BR'); }
 });
+for (const caso of [
+  {
+    idioma: 'pt-BR',
+    tela: '**Tela:** Computer Use do Codex no Chrome, exclusivamente pelo operador externo.',
+    direta: 'Tela: Computer Use do Codex pelo agente, sem operador externo.',
+    rotulo: 'na tela',
+    passoAssistido: /Depois do parecer do agente, o builder coordena a verificação na tela pelo operador externo\./,
+    passoDireto: /O agente faz a verificação na tela\./,
+    passoComando: /O agente faz a verificação por comando\./,
+    passoLegado: /O aceite avalia a feature por critério\./,
+  },
+  {
+    idioma: 'en',
+    tela: 'Screen — Codex Computer Use in Chrome, exclusively by the external operator.',
+    direta: 'Screen: Codex Computer Use by the agent, without an external operator.',
+    rotulo: 'on screen',
+    passoAssistido: /After the agent reports, the builder coordinates an on-screen check by the external operator\./,
+    passoDireto: /The agent checks the feature on screen\./,
+    passoComando: /The agent checks the feature by command\./,
+    passoLegado: /The acceptance step checks the feature criterion by criterion\./,
+  },
+]) test('simulação respeita o operador e mantém o cartão de aceite em ' + caso.idioma, () => {
+  usarIdioma(caso.idioma);
+  try {
+    for (const metodo of ['tela', undefined]) {
+      const como = [caso.tela];
+      const m = show(['codex'], como, metodo);
+      const cartao = m.nos.find(n => n.id === 'aceite');
+      assert.equal(cartao.sub, caso.rotulo);
+      assert.deepEqual(cartao.como, [caso.tela]);
+      assert.deepEqual(m.simulacao[6].nos, ['aceite']);
+      assert.match(m.simulacao[6].txt, caso.passoAssistido);
+    }
+    assert.match(show(['codex'], [caso.direta], 'tela').simulacao[6].txt, caso.passoDireto);
+    assert.match(show(['codex'], [caso.tela], 'comando').simulacao[6].txt, caso.passoComando);
+    assert.match(show(['codex'], ['Usar a aplicação / Use the app']).simulacao[6].txt, caso.passoLegado);
+  } finally { usarIdioma('pt-BR'); }
+});
+test('tela legada não atribui ao agente uma verificação da conversa principal ou de responsável indefinido', () => {
+  for (const idioma of ['pt-BR','en']) {
+    usarIdioma(idioma);
+    try {
+      const passo = tela => show(['codex'], [tela], 'tela').simulacao[6].txt;
+      const pt = idioma === 'pt-BR';
+      const linha = pt ? 'Tela: Computer Use do Codex' : 'Screen: Codex Computer Use';
+      assert.match(passo(linha),pt ? /conforme o roteiro/ : /follows the approved/);
+      assert.match(passo(linha+(pt ? ', operado pela conversa principal.' : ', operated by the main conversation.')),
+        pt ? /a conversa principal verifica/ : /main conversation checks/);
+      assert.match(passo(linha+(pt ? ' pelo agente, com operador externo apenas se faltar acesso.' : ' by the agent, with an external operator as fallback.')),
+        pt ? /O agente faz/ : /The agent checks/);
+    } finally { usarIdioma('pt-BR'); }
+  }
+});
 test('setup não reverte o nome descoberto para o nome da pasta ao propor o time', t => {
   const saida = mkdtempSync(join(tmpdir(), 'nome-setup-'));
   t.after(() => rmSync(saida, { recursive: true, force: true }));

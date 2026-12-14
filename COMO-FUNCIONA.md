@@ -129,6 +129,10 @@ Cada proposta vem com a evidência. Você acompanha tudo num painel ao lado, com
 
 ## Permissões e aceite
 
+**Aplicativos com login.** Em “Conta de teste”, registre apenas o método e o perfil, por exemplo, `assistida, perfil leitor`. Um operador humano entra em um perfil isolado com a observação pausada, ou uma rotina local já aprovada prepara a sessão fora do modelo. Para cada perfil, confira o acesso antes de testar. Sem sessão segura, marque apenas os itens afetados como `NÃO USEI`. Uma sessão pronta permite validar o que acontece depois do login.
+
+Não envie senhas, cookies nem tokens. Ao atualizar um time antigo, substitua instruções de buscar credenciais por um método seguro aprovado e regenere os agentes. Projetos sem login mantêm o fluxo atual. [Regras de acesso](skills/build-with-team/references/acesso.md)
+
 O painel mostra a configuração do time. Para validar uma funcionalidade na tela, o agente ou o operador precisa usar o aplicativo de teste.
 
 - Combine o comando de início, endereço, conta de teste ou acesso sem login, ações permitidas e como encerrar o app. Use apenas dados de teste e um app local que funcione sem serviços externos.
@@ -148,7 +152,7 @@ Só na sua máquina, fora do git pelo exclude local (se o seu projeto já versio
 - `.agents/team/team.json` e `.agents/team/team.html`: os dados e o visual do time, que o show abre no painel ao lado;
 - `.agents/team/historico.md`: uma entrada por feature do laço e uma marca por retro;
 - `.claude/agents/team-*.md` e `.codex/agents/team_*.toml` guardam as instruções e o modelo de cada agente. O update regenera as cópias afetadas. O fluxo compara o estado dos arquivos antes e depois da revisão e do aceite. A comparação não cobre mudanças no banco de desenvolvimento. Confira os acessos da sessão, pois os agentes podem herdar permissões do builder.
-- `.claude/settings.local.json`: só se você aceitar a allowlist opcional, que libera os comandos de validação e as leituras de git, e nega a gravação de arquivo pelo `--output` do `git diff`, do `git log` e do `git show`.
+- `.claude/settings.local.json` recebe apenas permissões locais opcionais para comandos exatos, aprovadas em separado. Permissões anteriores são preservadas. Revise regras antigas com curingas. Comandos fora da lista segura continuam disponíveis com a autorização normal do cliente.
 
 No git:
 - `docs/specs/AAAA-MM-DD-slug.md`, que vai junto no MR.

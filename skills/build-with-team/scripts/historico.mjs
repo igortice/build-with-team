@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Gera uma única entrada a partir do corpo recebido pela entrada padrão.
 // Claude e Codex usam o relógio local. A hora da gravação independe do período da retro.
+import { exigirSemSegredos } from './segredos.mjs';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +13,7 @@ function minuto(d) {
 
 // Uma correção precisa preservar o cabeçalho original, mesmo após troca de fuso.
 export function validarEstrutura(texto) {
+  exigirSemSegredos(texto);
   const [titulo, ...corpo] = texto.trim().split(/\r?\n/);
   if (!/^## (?:Retro )?\d{4}-\d\d-\d\d \d\d:\d\d\b/.test(titulo) ||
       !corpo.length || corpo.some(l => /^\s*##(?:\s|$)/.test(l))) {

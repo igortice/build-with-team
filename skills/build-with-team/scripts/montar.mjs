@@ -8,6 +8,8 @@
 // linha (conta como v0, como no update). Só o laço usa, porque ele depende do formato do molde.
 // Junta o visualizador fixo (references/viewer.html), a biblioteca (references/vendor, embutida comprimida,
 // para abrir sem internet e caber no painel do app) e o modelo do time, com os nós fixos do laço.
+import { exigirSemSegredos } from './segredos.mjs';
+import { conferirAcesso, jsonSeguro } from './conferir-acesso.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -61,6 +63,7 @@ const modelosOk = (m, ferramentas) => m && typeof m === 'object' && !Array.isArr
   && ferramentas.every((f) => texto(m[f])) && Object.keys(m).every((f) => ferramentas.includes(f));
 
 export function validar(d) {
+  try { exigirSemSegredos(d); } catch (e) { return [e.message]; }
   const p = [];
   if (!d || typeof d !== 'object' || Array.isArray(d)) return [T.montar.validar.naoEObjeto];
   if (!texto(d.projeto)) p.push(T.montar.validar.faltaProjeto);
@@ -143,6 +146,9 @@ export const todos = (m, fs) => fs.map((f) => `${FERRAMENTA[f]} ${m[f]}`).join('
 // anteriores a "metodo", só reconhecemos indicações explícitas da linha Tela.
 const computador = /^(?:Tela|Screen)\s*[:—–-]\s*(?:(?:Codex )?Computer Use|@Computer)\b/i;
 const rotuloTela = linha => linha.trim().replace(/^[-*+]\s+/, '').replace(/\*\*/g, '').replace(/\s+/g,' ');
+const prefixoTela = /^(?:Tela|Screen)\s*[:—–-]\s*/i;
+const linhaTelaAceite = (como) => (Array.isArray(como) ? como : [])
+  .filter(texto).map(rotuloTela).find(linha => prefixoTela.test(linha));
 function confereTelaCodex(papel, agente) {
   const blocos = secoes(papel, 2).filter(s => normal(s.titulo) === 'como usar');
   const linhas = itens => itens.map(rotuloTela).filter(x => /^(?:Tela|Screen)\s*[:—–-]/i.test(x));
@@ -155,8 +161,8 @@ function confereTelaCodex(papel, agente) {
 export function metodoAceite(a) {
   let metodo = a.metodo;
   if (!metodo) {
-    const tela = (Array.isArray(a.como) ? a.como : []).filter(texto).map(rotuloTela).find(s => /^(?:tela|screen)\s*[:—–-]/i.test(s));
-    const valor = tela?.replace(/^\s*(?:tela|screen)\s*[:—–-]\s*/i, '') ?? '';
+    const tela = linhaTelaAceite(a.como);
+    const valor = tela?.replace(prefixoTela, '') ?? '';
     if (/^(?:api|http)\b/i.test(valor)) {
       metodo = /\b(?:simulad[ao]|simulated|mock(?:ed)?|em memória|in[ -]memory)\b/i.test(valor) ? 'comando' : 'api';
     } else if (computador.test(tela) || /^(?:(?:navegador|browser|chrome-devtools)\b|mcp__chrome-devtools__)/i.test(valor)) metodo = 'tela';
@@ -168,7 +174,26 @@ export function metodoAceite(a) {
   return null;
 }
 
+function simularAceite(aceite) {
+  if (aceite.sub === T.montar.modelo.aceite.criterio) return T.montar.modelo.simulacao.aceitePorCriterio;
+  if (aceite.sub === T.montar.modelo.aceite.tela) {
+    // A linha Tela atribui a operação ao agente ou ao operador externo.
+    const tela = linhaTelaAceite(aceite.como) ?? '';
+    // Não transformar uma alternativa de contingência em atribuição principal.
+    const direta = /\b(?:(?:pelo|por um) agente|by (?:the |an )?agent)\b/i;
+    const principal = /\b(?:pela conversa principal|by the main conversation)\b/i;
+    const externa = /\b(?:(?:por|pel[oa]|com) (?:uma? )?operador(?: externo|a externa)|(?:by|with) (?:the |an )?external operator)\b/i;
+    if (direta.test(tela)) return T.montar.modelo.simulacao.aceite(aceite.sub);
+    if (principal.test(tela)) return T.montar.modelo.simulacao.aceitePrincipal;
+    if (externa.test(tela)) return T.montar.modelo.simulacao.aceiteAssistido;
+    // Equipes antigas podem guardar apenas o método, sem dizer quem opera.
+    return T.montar.modelo.simulacao.aceiteTela;
+  }
+  return T.montar.modelo.simulacao.aceite(aceite.sub);
+}
+
 export function montarModelo(d, gerado) {
+  exigirSemSegredos(d);
   const b = d.builder, fs = d.ferramentas;
   const [spec, ...outros] = d.agents.map((a) => ({
     id: a.id, tipo: a.tipo, titulo: a.titulo,
@@ -255,7 +280,7 @@ export function montarModelo(d, gerado) {
           : T.montar.modelo.simulacao.revisores,
     },
     { nos: ['pass'], via: rodam.map((r) => [r.id, 'pass']), txt: vf.length ? T.montar.modelo.simulacao.passComFinal(T.montar.modelo.lista(vf)) : T.montar.modelo.simulacao.pass },
-    ...(aceite ? [{ nos: ['aceite'], via: [['pass', 'aceite']], txt: T.montar.modelo.simulacao.aceite(aceite.sub) }] : []),
+    ...(aceite ? [{ nos: ['aceite'], via: [['pass', 'aceite']], txt: simularAceite(aceite) }] : []),
     { nos: ['resumo'], via: [[aceite ? 'aceite' : 'pass', 'resumo']], txt: aceite ? T.montar.modelo.simulacao.resumoComAceite : T.montar.modelo.simulacao.resumo },
   ];
   // o topo mostra cada fato numa etiqueta com ícone
@@ -439,7 +464,8 @@ function lerAdaptadorCodex(toml) {
     } else {
       const literal = valor.match(/^(?:"((?:[^"\\]|\\["\\btnfr]|\\u(?![dD][89a-fA-F])[\da-fA-F]{4})*)"|'([^']*)')[ \t]*(?:#.*)?$/);
       if (!literal) return null;
-      campos[chave] = literal[2] ?? JSON.parse('"' + literal[1] + '"');
+      try { campos[chave] = literal[2] ?? JSON.parse('"' + literal[1].replaceAll('\t', '\\t') + '"'); }
+      catch { return null; }
     }
   }
   return campos;
@@ -499,7 +525,7 @@ function main() {
   const entrada = resolve(time, 'team.json');
   let dados;
   try {
-    dados = JSON.parse(readFileSync(entrada, 'utf8'));
+    dados = jsonSeguro(readFileSync(entrada, 'utf8'));
   } catch (e) {
     sair(T.montar.saida.naoLi(entrada, e.message));
   }
@@ -511,6 +537,7 @@ function main() {
   // o team.json é uma cópia dos arquivos do time, escrita pelo modelo: tem de ter os mesmos agents que eles e ser
   // mais novo que todos. Sem team.md na pasta (um teste, só com o team.json), não há com o que comparar
   if (existsSync(resolve(time, 'team.md'))) {
+    conferirAcesso(time);
     // só os arquivos com nome de papel (dados.md): uma nota solta na pasta não conta como agent
     const mds = readdirSync(time).filter((f) => f === 'team.md' || /^(spec-writer|revisor-[\w-]+|lente-[\w-]+|aceite)\.md$/.test(f));
     const ids = mds.filter((f) => f !== 'team.md').map((f) => f.slice(0, -3)), noJson = dados.agents.map((a) => a.id);

@@ -62,7 +62,7 @@ The example shows only 2 agents. The real file has all of them, in the order of 
 | `builder.modelos` | yes | The builder's model and effort in each tool of `ferramentas`, in short words, such as `{"claude": "Opus 5.5 · high", "codex": "gpt-6.1-sol · ultra"}`. The badge shows the first tool's, and the panel shows all of them. |
 | `builder.exigido` | yes | The `exigido` from `team.md`. If it is missing, `false`. |
 | `builder.base` | yes | The `base` from `team.md`. |
-| `builder.allowlist` | yes | `true` if `.claude/settings.local.json` has the team's entries, otherwise `false`. |
+| `builder.allowlist` | yes | The team's preference for optional Claude grants. This flag alone never authorizes a change or proves that any grant is installed. |
 | `builder.validar` | yes | The commands of `validar`. An empty list if the project has none. |
 | `builder.validar_final` | no | The commands of `validar-final`: the whole suite, which runs at the baseline and at the end, after all reviewers approve. Left out when `team.md` does not have the field. |
 | `builder.sempre_parar` | yes | The items of "sempre parar", in short words. |
@@ -80,7 +80,7 @@ The example shows only 2 agents. The real file has all of them, in the order of 
 | `agents[].responde` | yes | One line about the answer format: the spec, in the spec-writer; the VERDICT, in the reviewers and the lenses; the VERDICT with a usage mark per criterion, in the acceptance agent. |
 | `agents[].quando` | lens only | The `quando` in words, such as "a mudança mexe nas telas do chat ou do admin". |
 | `agents[].checa` | lens only | The items of the role's Checa section. |
-| `agents[].como` | acceptance agent only | The items of the role's Como usar section, in words: how it is started, where it opens, which test account, how it is stopped and which screen it uses (the browser server and its tools, or "por comando"). For the diagram, also set the optional field metodo on this agent to comando for local checks and simulated requests, api for real API calls, or tela for interaction with the app on screen. Omit it if the method is unclear. No password or secret. |
+| `agents[].como` | acceptance agent only | The items of the role's Como usar section, in words: how it is started, where it opens, only the approved test profile label and isolated access method (see [safe test access](acesso.md)), how it is stopped and which screen it uses (the browser server and its tools, or "por comando"). For the diagram, also set the optional field metodo on this agent to comando for local checks and simulated requests, api for real API calls, or tela for interaction with the app on screen. Omit it if the method is unclear. No password or secret. |
 
 ## Rules
 

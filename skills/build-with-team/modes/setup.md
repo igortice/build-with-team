@@ -44,7 +44,7 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
   1. update the draft;
   2. save what the user answered to the previous step, as text, in `resposta.txt`, in the same folder as the draft. Never put the answer on the command line: in the shell, a stretch between backticks or a `$(...)` in the answer would be executed. With no answer, as in the opening, do not save the file;
   3. In Codex use `node "$S/codex.mjs" painel "$D"` for the opening and the private-directory step command for later steps. In Claude run, at the project root, `node <pasta desta skill>/scripts/passo.mjs <passo>`. The script takes the answer to the history and deletes `resposta.txt`;
-  4. In Codex have the authorized operator verify the same tab refreshed automatically. In Claude desktop reopen the printed `file://` path in the browser panel. If Claude refuses the file, follow "No browser in Claude" below.
+  4. In Codex have the authorized operator verify the same tab refreshed automatically. In Claude keep the confirmed route. For a local HTTP preview, verify the same tab advanced automatically. For an external file, refresh that tab. Only in the built-in file panel reopen the printed `file://` path. If that fails follow "No browser in Claude" below. Never switch a working preview back to a file.
 
   The steps are:
   - `abertura` (0), which resets the history;
@@ -55,9 +55,9 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
   - `gravado` (6);
   - `ensaio` (7), optional: the scoreboard of the team rehearsal, and again with the decision on the adjustments.
 
-  `refazer` redraws the current step after a fix in the draft, and carries no answer. In Claude, if the script warns that the page went over ~300 KB, the panel may not open the page: open the page with `open`/`xdg-open` and tell the user so.
+  `refazer` redraws the current step after a fix in the draft, and carries no answer. In Claude, if the script warns that the page went over ~300 KB, the panel may not open the page: follow [Opening a Claude page](../references/comum.md#opening-a-claude-page) and confirm what opened.
 - **In the chat:** the question stays on a card. Before the card, a single line says what changed on the page, such as "No painel ao lado: as lentes que você escolheu ficaram no fluxo". The question cites the page by the card's name, such as "É o cartão amarelo Validar, no painel". Do not draw the flow or the cards in the chat.
-- **No browser in Claude:** open the page once with `open` (macOS) or `xdg-open` (Linux) and ask the user to reload the page at each step.
+- **No browser in Claude:** follow [Opening a Claude page](../references/comum.md#opening-a-claude-page). Confirm the title and step. Reuse the same tab and draft.
 - **Without Node:** show in the chat, as in "Show the flow", in the common procedure.
 - **When saving:** `TIME/negocio.md` comes from the `negocio` field, through the [business template](../references/negocio.md). `TIME/team.json` is the final draft without `entendi`, `fora`, `perguntar_base`, `atalho`, `negocio` and the `proposta` of each agent.
 - **At the end:** the `gravado` step adds, right after Gravado, the item "Ver o time no show". That item's button opens the team's show right there, in a frame on the page. So, with the page, do not open `team.html` with `open`. The rehearsal, if there is one, comes after that item.
@@ -80,7 +80,7 @@ Ask on a card:
 
 **With the yes,** save the draft. In Codex run the [live panel](../references/codex.md#open-the-panel-once) immediately and verify the page or continue in chat if blocked. In Claude run `abertura` and open the page (see "The setup page"). At the top, the page says how the setup works and shows the stages. Ask on a card: "Está vendo o painel ao lado, com 'Como funciona' e as 5 etapas?":
 - "Sim, começar (Recomendado)";
-- "Não abriu": in Codex follow the panel recovery procedure. In Claude try `open`/`xdg-open`. If the page does not open that way either, go on only in the chat.
+- "Não abriu": in Codex follow the panel recovery procedure. In Claude use [page recovery](../references/comum.md#opening-a-claude-page) once, then continue in chat if needed.
 
 The stages, the same as on the page:
 1. **Ler o projeto** (passo 1): stack, testes e riscos, só lendo.
@@ -154,7 +154,7 @@ Follow this order:
    - **Two levels, when the whole suite is slow:** if the exploration found a fast command (the fast steps and only the tests the change touched) and another one with the whole suite, propose the fast one in the `validar`, which runs at every round, and the whole suite in the `validar-final`, which runs at the baseline and at the end, after all the reviewers approve, before the acceptance agent and the summary. With a single command, or with a suite that is already fast, only the `validar` stays, and the `validar-final` leaves the draft.
 6. **Sempre parar:** what the builder asks before touching anything. Suggest the items of `sempre-parar` in the [manifest template](../references/team.md), in the template's own words in a team in Brazilian Portuguese, and translated to the team's language in another (credentials, migrations, a new dependency, CI/deploy and deleting, skipping or weakening a test, a lint or the validar command, or the validar-final one, without the spec asking for it), plus whatever sensitive thing the exploration found.
 7. **Base:** only if step 1 did not settle the base.
-8. **Allowlist** (optional, only in Claude): see [adaptadores.md](../references/adaptadores.md).
+8. **Allowlist** (optional, only in Claude): review the exact additions with their effects and ask separately per [the permission procedure](../references/adaptadores.md#optional-allowlist-claudesettingslocaljson). Omit unsupported entries and use normal client prompts.
 
 A choice that does not happen (such as the base already settled) does not count in the "escolha N de M".
 

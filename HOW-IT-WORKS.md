@@ -105,6 +105,10 @@ Retro updates the team. It leaves application code, lint, CI, `AGENTS.md` and `C
 
 ## Permissions and acceptance
 
+**Apps with login.** Record only a method and a test role, such as `assisted, reader`. A human signs in privately with AI observation paused, or an approved local fixture prepares an isolated session outside the model. Check each role before use. Mark dependent checks `NÃO USEI` if access is unavailable. A prepared session only proves post-login behavior.
+
+Keep passwords, cookies and tokens out of the model. Migrate old credential lookup instructions with an approved team update and regenerate the affected agents. No-login projects keep their existing workflow. [Safe test access](skills/build-with-team/references/acesso.md)
+
 - Agree on how to start and stop the app, where to reach it, what actions are allowed and which test account to use. Use local test data with no external service dependency.
 - Before each browser MCP run, confirm the tool uses an isolated test profile. Approve tools individually. Replace broad permissions on older teams via `update`.
 - In Codex, agree on the Computer Use operator and browser. If the agent lacks access, it records that limitation. An authorized operator may separately verify the interaction. Unobserved behavior stays open.
@@ -123,7 +127,7 @@ The skill uses local Git exclusions for untracked team files. Already tracked pa
 | `.agents/team/team.json` and `team.html` | Data and local team view |
 | `.agents/team/historico.md` | Feature records and retrospective markers |
 | `.claude/agents/team-*.md` and `.codex/agents/team_*.toml` | Generated client instructions and models |
-| `.claude/settings.local.json` | Optional local allowlist for validation and Git reads, with file output restrictions |
+| `.claude/settings.local.json` | Optional, separately approved exact commands. Review older wildcard grants separately. Unsupported commands still use ordinary client prompts. |
 | `docs/specs/YYYY-MM-DD-slug.md` | Versionable spec for your change |
 
 Agents can inherit session permissions. File comparisons around review and acceptance cannot detect changes to your development database.

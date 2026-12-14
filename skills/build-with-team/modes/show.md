@@ -30,8 +30,7 @@ Done when: `team.json` is newer than `team.md` and the roles. `montar.mjs` check
    - If it stops with an error in `team.json`, fix the file by what the message lists and run the script again.
    - If it stops because a Claude or Codex agent does not carry the current role, the show does not touch the agents: tell the user this and ask for `/build-with-team update` (in Codex, `$build-with-team update`), which remakes them.
    - Without Node, tell the user that the show needs it, and stop.
-2. Open `team.html` in the tool's own browser: in Claude desktop, open `file://<caminho absoluto do TIME>/team.html` in the browser panel. The file is about 225 KB, under the panel's limit.
-   - Use `open` (macOS) or `xdg-open` (Linux) when the tool has no browser, or when `TIME` is outside this session's folder, as in a worktree, where the team lives in the main worktree. The panel runs the page only inside that folder.
-3. Tell the user, in 2 or 3 lines, where the show opened, the file path and what they can do there: click an agent, drag, zoom and simulate a feature.
+2. Follow [Opening a Claude page](../references/comum.md#opening-a-claude-page) with the verified absolute path to `TIME/team.html`. A worktree may keep the team outside the client's browser panel.
+3. In two or three lines, report what opened, the local file path and how to explore the flow. If only the file is ready, explicitly say that the opening is unconfirmed.
 
-Done when: `team.html` opened in the panel or in the browser, and the user knows the path.
+Done when the page and project were confirmed, or the verified local file was provided with the opening failure clearly reported.

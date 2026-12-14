@@ -505,7 +505,7 @@ ok(t0.roda('gravado', '--resposta', 'Anotar a retro sem mudanças').ok && /O tim
 
 // ---------- o aceite, opcional: depois de todos os PASS, usa a feature pronta; sem ele, o fluxo fica como sempre ----------
 console.log('\naceite');
-const COMO = ['liga com `pnpm dev`', 'abre em http://localhost:3000', 'entra com a conta de teste do seed', 'desliga com Ctrl+C'];
+const COMO = ['liga com `pnpm dev`', 'abre em http://localhost:3000', 'usa a sessão isolada do perfil leitor', 'desliga com Ctrl+C'];
 // o fixture com o aceite, derivado do de sempre: o aceite vem por último; o "como" só entra no rascunho final
 const comAceite = (r0) => ({ ...r0, agents: [...r0.agents, agente('aceite', 'aceite', 'Aceite')] });
 const comComo = (r0) => ({ ...r0, agents: r0.agents.map((a) => (a.tipo === 'aceite' ? { ...a, como: COMO } : a)) });
@@ -634,6 +634,10 @@ console.log('\nworktree');
   g(raiz, 'init', '-q', 'principal');
   g(principal, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
   g(principal, 'worktree', 'add', '-q', ramo);
+  const primeiro = JSON.parse(execFileSync(process.execPath, [join(dirname(PASSO),'codex.mjs'),'preparar','setup'], {
+    cwd: ramo, encoding: 'utf8', env:{...process.env,TMPDIR:raiz},
+  }));
+  ok(primeiro.raiz === g(principal,'rev-parse','--show-toplevel'), 'primeiro setup na worktree identifica a raiz principal antes de gravar');
   const passoEm = (cwd) => execFileSync(process.execPath, [PASSO, 'abertura'], { cwd, env: { ...process.env, SAIDA: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   for (const [cwd, pasta] of [[principal, join(principal, '.git', 'build-with-team')], [ramo, join(ramo, '.build-with-team')]]) {
     execFileSync('mkdir', ['-p', pasta]);
@@ -675,6 +679,9 @@ const MONTAR = fileURLToPath(new URL('../skills/build-with-team/scripts/montar.m
 const codex = spawnSync(process.execPath, ['--test',
   fileURLToPath(new URL('./verificar-codex.mjs', import.meta.url)),
   fileURLToPath(new URL('./verificar-fluxo-codex.mjs', import.meta.url)),
+  fileURLToPath(new URL('./verificar-segredos.mjs', import.meta.url)),
+  fileURLToPath(new URL('./verificar-acesso.mjs', import.meta.url)),
+  fileURLToPath(new URL('./verificar-fontes.mjs', import.meta.url)),
 ], { encoding: 'utf8' });
 if (codex.status !== 0) console.error(codex.stderr, codex.stdout);
 ok(codex.status === 0, 'montar: adaptadores e painéis do Codex');
@@ -1000,6 +1007,7 @@ mkdirSync(TI, { recursive: true });
   // sem o references/papeis.md ao lado, o --conferir avisa que não conferiu a base e não falha
   const sozinho = mkdtempSync(join(tmpdir(), 'verificar-montar-sozinho-')), copia = join(sozinho, 'skills', 'build-with-team', 'scripts', 'montar.mjs');
   temporarias.push(sozinho); mkdirSync(dirname(copia), { recursive: true }); writeFileSync(copia, readFileSync(MONTAR, 'utf8')); cpSync(join(dirname(MONTAR), 'textos'), join(dirname(copia), 'textos'), { recursive: true }); // o montar.mjs pede as frases ao dicionário, que vai junto
+  for (const f of ['segredos.mjs', 'conferir-acesso.mjs']) cpSync(join(dirname(MONTAR), f), join(dirname(copia), f));
   p = projetoV9(); p.troca('revisor-codigo', '- the new files, whole;\n', '');
   const r = spawnSync(process.execPath, [copia, p.time, '--conferir'], { encoding: 'utf8' });
   ok(r.status === 0 && /aviso: não achei .*papeis\.md, e não conferi a base do molde/.test(r.stderr) && /em dia com os arquivos do time/.test(r.stdout), `montar --conferir: sem o papeis.md, avisa que não conferiu a base e não falha${r.status === 0 ? '' : `: ${r.stderr}`}`);
@@ -1008,6 +1016,7 @@ mkdirSync(TI, { recursive: true });
   const semVersao = mkdtempSync(join(tmpdir(), 'verificar-montar-sem-versao-')), pasta2 = join(semVersao, 'skills', 'build-with-team');
   temporarias.push(semVersao); mkdirSync(join(pasta2, 'scripts'), { recursive: true }); mkdirSync(join(pasta2, 'references'), { recursive: true });
   writeFileSync(join(pasta2, 'scripts', 'montar.mjs'), readFileSync(MONTAR, 'utf8')); cpSync(join(dirname(MONTAR), 'textos'), join(pasta2, 'scripts', 'textos'), { recursive: true });
+  for (const f of ['segredos.mjs', 'conferir-acesso.mjs']) cpSync(join(dirname(MONTAR), f), join(join(pasta2, 'scripts'), f));
   const outroTitulo = MOLDE.replace(/^# Molde dos papéis \(v\d+\)/, `# Role templates (v${ATUAL})`);
   writeFileSync(join(pasta2, 'references', 'papeis.md'), outroTitulo);
   ok(outroTitulo !== MOLDE, 'o molde de teste tem o título trocado');

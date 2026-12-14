@@ -1,5 +1,7 @@
 // Testes locais do fluxo Codex. Sem instalar a skill, modelos ou navegador.
 import test from 'node:test';
+import { gerarNegocio, substituirLiteral } from '../skills/build-with-team/scripts/pacote.mjs';
+import { proporPermissoes } from '../skills/build-with-team/scripts/permissoes.mjs';
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -595,4 +597,201 @@ test('o CLI gera o mesmo formato para Claude e Codex sem executar texto do hist�
   const falha = gerar(['retro'],'## Retro 2999-01-01 10:23\n- aplicado: teste');
   assert.equal(falha.status,1);
   assert.equal(falha.stdout,'');
+});
+
+function claude(t, allowlist = true) {
+  const p = projeto(t);
+  const { dir, pacote } = p.preparar('setup');
+  const time = join(pacote,'.agents/team'), agentes = join(pacote,'.claude/agents');
+  mkdirSync(time,{recursive:true});
+  mkdirSync(agentes,{recursive:true});
+  const ids = ['spec-writer','revisor-codigo','revisor-testes'];
+  const modelos = { claude: 'sonnet · high' };
+  const dados = { projeto: 'Café Demo', ferramentas: ['claude'],
+    builder: { modelos, exigido: false, base: 'main', validar: ['npm test'], sempre_parar: [], allowlist },
+    agents: ids.map((id,i) => ({id,tipo:i?'revisa':'produz',titulo:id,sub:id,modelos,faz:'Confere.',
+      cuida:['Pedidos'],skills:[],regras:[],responde:'Resumo'})) };
+  const negocio = { produto:'Café Demo', regras:[], fora_do_escopo:[] };
+  writeFileSync(join(dir,'rascunho.json'),JSON.stringify({...dados,negocio}));
+  writeFileSync(join(time,'team.md'),'---\nferramentas: [claude]\n---\n');
+  writeFileSync(join(time,'negocio.md'),[
+    '<!-- build-with-team · negocio · molde v1 -->','# O negócio do Café Demo',
+    '## O que é e para quem','Café Demo','## Regras que nunca mudam','Nenhuma ainda.',
+    '## Fora do escopo','Nenhuma ainda.','',
+  ].join('\n'));
+  for (const id of ids) {
+    const arquivo = 'team-'+id+'.md';
+    const completo = ler(join(moldes,arquivo));
+    writeFileSync(join(time,id+'.md'),completo.split('\n---\n').slice(1).join('\n---\n'));
+    writeFileSync(join(agentes,arquivo),completo);
+  }
+  writeFileSync(join(time,'team.json'),JSON.stringify(dados));
+  return {p,dir,solicitar:lista=>writeFileSync(join(dir,'permissoes.json'),JSON.stringify(lista)),
+    ajustes:join(p.raiz,'.claude/settings.local.json')};
+}
+
+test('Claude instala apenas o time quando não há consentimento para permissões', t => {
+  const {p,dir,ajustes} = claude(t,false);
+  const plano=p.ok('conferir',dir);
+  assert.equal(plano.permissoes,undefined);
+  assert.ok(!existsSync(ajustes));
+  p.ok('instalar',dir,'--aprovado');
+  assert.equal(p.ok('verificar',dir).agentes,3);
+  assert.ok(!existsSync(ajustes));
+  assert.ok(!existsSync(join(p.raiz,'.codex')));
+});
+
+test('Claude separa as permissões, guarda backup e preserva as demais configurações', t => {
+  const {p,dir,solicitar,ajustes} = claude(t);
+  mkdirSync(join(p.raiz,'.claude'));
+  const antes = { idioma:'pt', permissions:{allow:['Bash(git status)'],deny:['Bash(git push)']} };
+  writeFileSync(ajustes,JSON.stringify(antes));
+  solicitar(['npm test','git status','npm test']);
+  assert.deepEqual(p.ok('conferir',dir).permissoes,['Bash(npm test)']);
+  assert.notEqual(p.cli('instalar',dir,'--aprovado').status,0);
+  assert.deepEqual(JSON.parse(ler(ajustes)),antes);
+  assert.ok(!existsSync(join(p.raiz,'.agents/team')));
+  const r=p.ok('instalar',dir,'--aprovado','--permissoes');
+  assert.equal(p.ok('verificar',dir).estado,'installed');
+  assert.deepEqual(JSON.parse(ler(join(r.backup,'.claude/settings.local.json'))),antes);
+  for (const sufixo of ['.demo.tmp','.demo.tmp.original']) {
+    const arquivo='.claude/settings.local.json'+sufixo;
+    assert.equal(p.git('check-ignore','--',arquivo),arquivo);
+  }
+  assert.deepEqual(JSON.parse(ler(ajustes)),{idioma:'pt',permissions:{allow:['Bash(git status)','Bash(npm test)'],deny:['Bash(git push)']}});
+  assert.equal(p.git('status','--porcelain'),'');
+  writeFileSync(ajustes,JSON.stringify(antes));
+  assert.notEqual(p.cli('verificar',dir).status,0);
+});
+
+test('Claude rejeita permissões não declaradas, amplas ou alteradas após a revisão', t => {
+  const {p,dir,solicitar,ajustes} = claude(t);
+  for (const invalida of ['git log *','git branch','npm run build','node','npm test; echo teste','git status --porcelain > saida']) {
+    solicitar([invalida]);
+    assert.notEqual(p.cli('conferir',dir).status,0);
+  }
+  solicitar(['npm test']);
+  p.ok('conferir',dir);
+  solicitar(['git status']);
+  assert.notEqual(p.cli('instalar',dir,'--aprovado','--permissoes').status,0);
+  p.ok('conferir',dir);
+  mkdirSync(join(p.raiz,'.claude'));
+  writeFileSync(ajustes,'{}');
+  assert.notEqual(p.cli('instalar',dir,'--aprovado','--permissoes').status,0);
+  assert.equal(ler(ajustes),'{}');
+  p.git('add','-f','.claude/settings.local.json');
+  assert.notEqual(p.cli('conferir',dir).status,0);
+});
+
+test('pedido de permissão não substitui a autorização no rascunho', t => {
+  const {p,dir,solicitar}=claude(t,false);
+  solicitar(['npm test']);
+  assert.notEqual(p.cli('conferir',dir).status,0);
+});
+
+// Simular uma edição precisamente depois de o instalador ler o pedido.
+test('o recibo vincula as permissões exibidas mesmo com uma edição durante a conferência', t => {
+  const {p,dir,solicitar,ajustes}=claude(t);
+  solicitar(['npm test']);
+  const simular=join(dir,'edicao.cjs');
+  writeFileSync(simular,`
+    const fs = require('node:fs');
+    const ler = fs.readFileSync;
+    const pedido = require('node:path').join(__dirname,'permissoes.json');
+    fs.readFileSync = function(path, ...args) {
+      const valor = ler(path,...args);
+      if (path === pedido) fs.writeFileSync(path,JSON.stringify(['git status']));
+      return valor;
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const resumo=execFileSync(process.execPath,['--require',simular,join(scripts,'codex.mjs'),'conferir',dir],{cwd:p.raiz,encoding:'utf8'});
+  assert.deepEqual(JSON.parse(resumo).permissoes,['Bash(npm test)']);
+  assert.deepEqual(JSON.parse(ler(join(dir,'permissoes.json'))),['git status']);
+  assert.notEqual(p.cli('instalar',dir,'--aprovado','--permissoes').status,0);
+  assert.ok(!existsSync(ajustes));
+});
+
+test('painel Claude exige instalação verificada do rascunho mostrado', t => {
+  const {p,dir}=claude(t,false);
+  const pasta=join(p.raiz,'.git','build-with-team');
+  mkdirSync(pasta);
+  const arquivo=join(pasta,'rascunho.json'), texto=ler(join(dir,'rascunho.json'));
+  writeFileSync(arquivo,texto);
+  const passo=(id,destino)=>{
+    const env={...process.env};
+    delete env.SAIDA;
+    delete env.BWT_INSTALACAO;
+    if (destino) env.BWT_INSTALACAO=destino;
+    return spawnSync(process.execPath,[join(scripts,'passo.mjs'),id],{cwd:p.raiz,encoding:'utf8',env});
+  };
+  assert.equal(passo('abertura').status,0);
+  assert.equal(passo('rascunho').status,0);
+  assert.equal(passo('gravado').status,1);
+  p.ok('conferir',dir);
+  assert.equal(passo('gravado',dir).status,1);
+  p.ok('instalar',dir,'--aprovado');
+  writeFileSync(arquivo,texto.replace('Café Demo','Outra loja'));
+  assert.equal(passo('gravado',dir).status,1);
+  writeFileSync(arquivo,texto);
+  const r=passo('gravado',dir);
+  assert.equal(r.status,0,r.stderr);
+  assert.match(ler(join(pasta,'setup.html')),/gravado em .agents\/team/);
+});
+
+test('Claude permite verificar a sintaxe de um arquivo autorizado, sem liberar o interpretador', () => {
+  const validar=['node --check portal.mjs','node --check','node --check ../portal.mjs',
+    'node --check portal.mjs outro.js','node --check *.mjs','node --eval.js','node --check --algo.js'];
+  const dados={ferramentas:['claude'],builder:{allowlist:true,validar},agents:[]};
+  assert.deepEqual(proporPermissoes(dados,[validar[0]],{}).adicionar,['Bash(node --check portal.mjs)']);
+  for (const cmd of [...validar.slice(1),'node --check outro.mjs']) assert.throws(()=>proporPermissoes(dados,[cmd],{}));
+});
+
+test('gera negócio só no pacote, com bloco vazio canônico, sem sobrescrever edição', t => {
+  const p=projeto(t), {dir,time}=configurar(p);
+  const md=join(time,'negocio.md'), rascunho=join(dir,'rascunho.json');
+  const anterior=ler(md);
+  writeFileSync(md,anterior.replace('Nenhuma ainda.', '- Nenhuma ainda. A retro pode propor.'));
+  assert.notEqual(p.cli('conferir',dir).status,0);
+  assert.notEqual(p.cli('negocio',dir).status,0);
+  assert.match(ler(md),/A retro pode propor/);
+  rmSync(md);
+  const r=JSON.parse(ler(rascunho));
+  r.negocio.regras=['Guardar R$ 21,00 sem arredondar (README.md)'];
+  writeFileSync(rascunho,JSON.stringify(r));
+  writeFileSync(join(dir,'historico.json'), JSON.stringify({skill:'setup',passos:[{id:'rascunho',r}]}));
+  p.ok('negocio',dir);
+  assert.match(ler(md),/1\. Guardar R\$ 21,00 sem arredondar \(README\.md\)/);
+  assert.match(ler(md),/## Fora do escopo\nNenhuma ainda\.\n$/);
+  const gerado=ler(md);
+  p.ok('negocio',dir);
+  assert.equal(ler(md),gerado);
+  assert.ok(!existsSync(join(p.raiz,'.agents/team/negocio.md')));
+  p.ok('conferir',dir);
+  p.ok('instalar',dir,'--aprovado');
+  assert.equal(ler(join(p.raiz,'.agents/team/negocio.md')),gerado);
+  assert.notEqual(p.cli('negocio',dir).status,0);
+});
+
+test('geração de negócio respeita idioma e recusa dados ambíguos', () => {
+  const r={projeto:'Demo',idioma:'en',negocio:{produto:'Demo',regras:[],fora_do_escopo:[]}};
+  assert.equal(gerarNegocio(r).match(/^None yet\.$/gm).length,2);
+  r.negocio.fora_do_escopo=['Cash'];
+  assert.match(gerarNegocio(r),/## Out of scope\n- Cash\n$/);
+  r.negocio.regras=['x\n## outro'];
+  assert.throws(()=>gerarNegocio(r));
+  r.negocio.regras=['senha: MARCADOR_FICTICIO_SEM_VALOR'];
+  assert.throws(()=>gerarNegocio(r));
+});
+
+test('edição de regras e adaptadores mantém dólar, crases e caracteres de substituição', () => {
+  const antes='A regra do preço.';
+  const depois="Preço `R$` sem valor. $& $' $$ $1 \\ /";
+  for (const prefixo of ['## Regras\n','---\nname: team-revisor-testes\n---\n','developer_instructions = '+ "'''" +'\n']) {
+    assert.equal(substituirLiteral(prefixo+antes+'\n',antes,depois),prefixo+depois+'\n');
+  }
+  assert.throws(()=>substituirLiteral('x','',depois));
+  assert.throws(()=>substituirLiteral('x','y',depois));
+  assert.throws(()=>substituirLiteral('xxx','xx',depois));
+  assert.throws(()=>substituirLiteral('x','x','senha: MARCADOR_FICTICIO_SEM_VALOR'));
 });

@@ -12,9 +12,12 @@
 //   comando: no shell, uma resposta com crases ou $(...) seria executada. O script lê o arquivo e o apaga;
 //   "refazer" redesenha o passo atual com o rascunho de agora; "zerar" apaga o histórico.
 // Node 18+, sem dependências.
+import { exigirSemSegredos } from './segredos.mjs';
+import { jsonSeguro } from './conferir-acesso.mjs';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validar, selo, todos, metodoAceite, partesDoShow, gravar, usarIdioma } from './montar.mjs';
@@ -67,8 +70,11 @@ const resposta = existsSync(RESP) ? readFileSync(RESP, 'utf8').trim() || null : 
 
 // a abertura e o zerar recomeçam: um histórico ilegível (gravado pela metade, editado à mão) não os impede
 let h = { passos: [] };
+if (id !== 'zerar') {
+  try { exigirSemSegredos(resposta); } catch (e) { erro(e.message); }
+}
 if (existsSync(HIST) && !['abertura', 'zerar'].includes(id)) {
-  try { h = JSON.parse(readFileSync(HIST, 'utf8')); } catch (e) { erro(T.passo.inicio.historicoIlegivel(HIST, e.message)); }
+  try { h = jsonSeguro(readFileSync(HIST, 'utf8')); } catch (e) { erro(T.passo.inicio.historicoIlegivel(HIST, e.message)); }
   if (!Array.isArray(h?.passos)) erro(T.passo.inicio.historicoSemPassos(HIST));
 }
 if (id === 'zerar') {
@@ -86,7 +92,7 @@ if (!['setup', 'update', 'retro'].includes(SKILL)) erro(T.passo.inicio.skillInva
 let guardar = null;
 if (id === 'abertura' && existsSync(HIST)) {
   try {
-    const txt = readFileSync(HIST, 'utf8'), j = JSON.parse(txt), k = j?.skill ?? 'setup';
+    const txt = readFileSync(HIST, 'utf8'), j = jsonSeguro(txt), k = j?.skill ?? 'setup';
     // um histórico sem passos (depois do zerar) não tem o que guardar, e não pode cobrir uma cópia de verdade
     if (j?.passos?.length && k !== SKILL && Object.hasOwn(DA(), k)) guardar = [join(SAIDA, `historico-${k}.json`), txt];
   } catch {}
@@ -95,7 +101,7 @@ if (id === 'abertura') h = { skill: SKILL, passos: [] };
 if (existsSync(join(SAIDA, 'codex.json'))) h.codex = true;
 
 let r;
-try { r = JSON.parse(readFileSync(RASCUNHO, 'utf8')); } catch (e) { erro(T.passo.inicio.rascunhoIlegivel(RASCUNHO, e.message)); }
+try { r = jsonSeguro(readFileSync(RASCUNHO, 'utf8')); } catch (e) { erro(T.passo.inicio.rascunhoIlegivel(RASCUNHO, e.message)); }
 if (!r || typeof r !== 'object' || Array.isArray(r)) erro(T.passo.inicio.rascunhoNaoObjeto(RASCUNHO));
 // a língua do rascunho de agora, aqui e no montar.mjs (a validação e o show da página)
 T = usarIdioma(r.idioma);
@@ -278,11 +284,17 @@ const restaurarNome = SKILL === 'setup' && !renomeou && anterior && anterior !==
   && r.projeto === h.passos[0]?.r?.projeto;
 if (restaurarNome) r.projeto = anterior;
 
-// No fluxo do Codex, nunca anunciar a instalação a partir de um rascunho
-// ou de um pacote local. A conferência lê o destino e não instala nada.
-if (passoAlvo === 'gravado' && h.codex) {
+// No Claude, a página do projeto e o pacote privado ficam em pastas distintas.
+// SAIDA sem sessão é a renderização isolada de exemplos e testes.
+if (passoAlvo === 'gravado' && (h.codex || !process.env.SAIDA || process.env.BWT_INSTALACAO)) {
+  const dir = h.codex ? SAIDA : process.env.BWT_INSTALACAO;
+  if (!dir) erro('Expected BWT_INSTALACAO for the verified package.');
   try {
-    execFileSync(process.execPath, [join(pasta, 'codex.mjs'), 'verificar', SAIDA], { encoding: 'utf8', stdio: 'pipe' });
+    execFileSync(process.execPath, [join(pasta, 'codex.mjs'), 'verificar', dir], { encoding: 'utf8', stdio: 'pipe' });
+    if (!h.codex && (jsonSeguro(readFileSync(join(dir,'codex.json'),'utf8')).modo !== SKILL ||
+        !isDeepStrictEqual(r, jsonSeguro(readFileSync(join(dir,'rascunho.json'),'utf8'))))) {
+      erro('The installed draft differs from the current page.');
+    }
   } catch (e) { erro(e.stderr?.trim() || e.message); }
 }
 
