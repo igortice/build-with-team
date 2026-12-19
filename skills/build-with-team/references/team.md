@@ -18,6 +18,7 @@ builder:                         # o builder é a sessão
   claude: opus/medium            # ou id completo, ex.: claude-opus-5-5/high
   codex: "<modelo>/<esforço>"    # do ~/.codex/config.toml
   exigido: false                 # true: o laço para e pede a troca se a sessão não bater; false: avisa e segue
+  # orientacoes: ["Confira a página citada antes de apresentar a resposta."]  # opcional, lista JSON em uma linha
 papeis:
   spec-writer:    { claude: opus/high,    codex: "<modelo>/<esforço>" }
   revisor-codigo: { claude: sonnet/high, codex: "<modelo>/<esforço>" }

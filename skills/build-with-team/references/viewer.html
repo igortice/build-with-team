@@ -1,10 +1,10 @@
 <!doctype html>
 <!--
-  Visualizador fixo do /build-with-team show. Não abra este arquivo direto: o scripts/montar.mjs
+  Visualizador fixo do /build-with-team show. Não abra este arquivo direto: o scripts/assemble.mjs
   troca os marcadores entre @@: o da BIBLIOTECA (um <script id="biblioteca"> com o CSS da React Flow e os
   módulos de references/vendor, em gzip+base64; no show embutido nas páginas do setup, em JSON), o dos DADOS
   (o modelo do time: nós, arestas e simulação), o dos TEXTOS (as frases do visual, o grupo visual do dicionário
-  scripts/textos/, que o app lê como VISUAL) e os da LANG, do TITULO e do CARREGANDO (a língua, o título e o aviso
+  scripts/locales/, que o app lê como VISUAL) e os da LANG, do TITULO e do CARREGANDO (a língua, o título e o aviso
   de carregando, do mesmo dicionário), e grava TIME/team.html. O carregador no fim da página monta o
   estilo e o import map no navegador e só então roda o app.
 -->
@@ -447,7 +447,7 @@ details li::marker { color: var(--ac-ink); font-weight: 600; font-size: 12px; }
 <script type="application/json" id="dados">@@DADOS@@</script>
 <script type="application/json" id="textos">@@TEXTOS@@</script>
 <script>
-// as frases do visual (o grupo visual do dicionário scripts/textos/) e o preenchimento das lacunas delas, para o app
+// as frases do visual (o grupo visual do dicionário scripts/locales/) e o preenchimento das lacunas delas, para o app
 // e para o carregador no fim da página
 const VISUAL = JSON.parse(document.getElementById('textos').textContent);
 // preenche as lacunas {nome} de uma frase e devolve os pedaços, cada um no seu nó de texto, como os filhos do JSX;

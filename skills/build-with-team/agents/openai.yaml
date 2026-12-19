@@ -1,3 +1,3 @@
 interface:
-  display_name: "Build with team"
-  short_description: "Time de agents: setup, show, update, retro e feature"
+  display_name: "Build with Team"
+  short_description: "Set up, review and evolve a project-specific agent team"

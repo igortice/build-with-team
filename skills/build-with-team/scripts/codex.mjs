@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Painel do Codex e instalador local compartilhado com Claude Code. A sessão e o pacote ficam privados e fora do checkout.
-// Só instalar e anotar escrevem no projeto. O diretório alvo vem do Git, não do pacote.
-import { gerarNegocio } from './pacote.mjs';
-import { proporPermissoes } from './permissoes.mjs';
-import { exigirSemSegredos } from './segredos.mjs';
-import { conferirAcesso, jsonSeguro } from './conferir-acesso.mjs';
+// Shared installer and Codex panel. Keep sessions and packages private outside the checkout until approved.
+import { renderTeam, verifyFiles } from './team-files.mjs';
+import { panelData, teamFile, v2, version, approved, readPanelHistory } from './schema.mjs';
+import { validate, useLanguage } from './assemble.mjs';
+import { makeBusiness } from './package.mjs';
+import { proposePermissions } from './permissions.mjs';
+import { assertNoSecrets } from './secrets.mjs';
+import { checkAccess, safeJson } from './check-access.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, linkSync, chmodSync, utimesSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
@@ -13,442 +15,492 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { iniciarPainel } from './painel.mjs';
-import { validarEntrada, validarEstrutura } from './historico.mjs';
+import { startPanel } from './panel.mjs';
+import { validateEntry, validateStructure } from './history.mjs';
 
-const montar = fileURLToPath(new URL('./montar.mjs', import.meta.url));
-const TIME = '.agents/team', HIST = TIME + '/historico.md', LOCAL = '.build-with-team/historico.md';
-const pastas = [
-  [TIME, /^(?:team\.(?:md|json|html)|(?:negocio|historico|spec-writer|revisor-[\w-]+|lente-[\w-]+|aceite)\.md)$/],
+const assembler = fileURLToPath(new URL('./assemble.mjs', import.meta.url));
+const TEAM_PATH = '.agents/team';
+let HIST, LOCAL, BUSINESS, modern;
+const folders = [
+  [TEAM_PATH,teamFile],
   ['.codex/agents', /^team_[\w-]+\.toml$/],
   ['.claude/agents', /^team-[\w-]+\.md$/],
 ];
-const falha = mensagem => { throw new Error(mensagem); };
+const failWith = message => { throw new Error(message); };
 const hash = b => createHash('sha256').update(b).digest('hex');
-const git = (raiz, ...args) => execFileSync('git', ['-C', raiz, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const ler = path => readFileSync(path, 'utf8');
-const json = path => jsonSeguro(ler(path));
-const existe = path => lstatSync(path, { throwIfNoEntry: false });
-const caminho = (base, nome) => {
-  let alvo = base;
-  for (const parte of nome.split('/')) {
-    if (!parte || parte === '..' || parte === '.' || parte.includes('\\')) falha('Invalid path.');
-    alvo = join(alvo, parte);
-    if (existe(alvo)?.isSymbolicLink()) falha('Refusing symbolic link: ' + alvo);
+const git = (projectRoot, ...args) => execFileSync('git', ['-C', projectRoot, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const readText = path => readFileSync(path, 'utf8');
+const json = path => safeJson(readText(path));
+const entryAt = path => lstatSync(path, { throwIfNoEntry: false });
+const safePath = (base, displayName) => {
+  let destination = base;
+  for (const part of displayName.split('/')) {
+    if (!part || part === '..' || part === '.' || part.includes('\\')) failWith('Invalid path.');
+    destination = join(destination, part);
+    if (entryAt(destination)?.isSymbolicLink()) failWith('Refusing symbolic link: ' + destination);
   }
-  return alvo;
+  return destination;
 };
 
-function projeto() {
-  const checkout = realpathSync(git(process.cwd(), 'rev-parse', '--show-toplevel'));
-  const comum = realpathSync(git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
-  const principal = dirname(comum);
-  const raiz = !existsSync(caminho(checkout, TIME + '/team.md')) && basename(comum) === '.git'
-    && existsSync(join(principal, '.git', 'HEAD')) ? principal : checkout;
-  const exclude = caminho(comum, 'info/exclude');
-  return { checkout, raiz, exclude };
+// Resolve the storage version from the manifest, never the UI language.
+function selectFormat(root, create) {
+  const file = safePath(root, TEAM_PATH+'/team.md');
+  if (entryAt(file) && !lstatSync(file).isFile()) failWith('Expected a regular manifest.');
+  const text = entryAt(file) ? readText(file) : '';
+  const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] || '';
+  const markers = header.match(/^schema_version:.*$/gm) ?? [];
+  if (markers.length && (markers.length !== 1 || markers[0].trim() !== 'schema_version: 2'))
+    failWith('Unsupported schema_version.');
+  modern = create || markers.length === 1;
+  HIST = TEAM_PATH + (modern ? '/history.md' : '/historico.md');
+  LOCAL = modern ? '.build-with-team/history.md' : '.build-with-team/historico.md';
+  BUSINESS = TEAM_PATH + (modern ? '/business.md' : '/negocio.md');
+  const opposite = modern ? 'historico.md' : 'history.md';
+  for (const folder of [TEAM_PATH,'.build-with-team']) {
+    if (entryAt(safePath(root,folder+'/'+opposite))) failWith('Mixed history formats: '+folder+'/'+opposite);
+  }
 }
 
-function acesso(alvo) {
-  while (!existe(alvo)) alvo = dirname(alvo);
-  try { accessSync(alvo, constants.W_OK); return 'unconfirmed'; }
+function projectInfo() {
+  const checkout = realpathSync(git(process.cwd(), 'rev-parse', '--show-toplevel'));
+  const commonPath = realpathSync(git(checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+  const primaryText = dirname(commonPath);
+  const projectRoot = !existsSync(safePath(checkout, TEAM_PATH + '/team.md')) && basename(commonPath) === '.git'
+    && existsSync(join(primaryText, '.git', 'HEAD')) ? primaryText : checkout;
+  const exclude = safePath(commonPath, 'info/exclude');
+  return { checkout, raiz: projectRoot, exclude };
+}
+
+function accessStatus(destination) {
+  while (!entryAt(destination)) destination = dirname(destination);
+  try { accessSync(destination, constants.W_OK); return 'unconfirmed'; }
   catch { return 'restricted'; }
 }
 
-// Nunca copiar a pasta inteira: pode ter instruções ou configurações do usuário.
-function arquivos(raiz) {
-  const lista = new Map();
-  for (const [pasta, padrao] of pastas) {
-    const dir = caminho(raiz, pasta);
+// Copy only managed files. The folder can also contain user settings and instructions.
+function filesAt(projectRoot) {
+  const listItems = new Map();
+  for (const [directory, pattern] of folders) {
+    const dir = safePath(projectRoot, directory);
     if (!existsSync(dir)) continue;
-    for (const nome of readdirSync(dir).sort().filter(n => padrao.test(n))) {
-      const rel = pasta + '/' + nome, path = caminho(raiz, rel);
-      if (!lstatSync(path).isFile()) falha('Not a regular file: ' + path);
-      lista.set(rel, readFileSync(path));
+    for (const displayName of readdirSync(dir).sort().filter(n => pattern.test(n))) {
+      const rel = directory + '/' + displayName, path = safePath(projectRoot, rel);
+      if (!lstatSync(path).isFile()) failWith('Not a regular file: ' + path);
+      listItems.set(rel, readFileSync(path));
     }
   }
-  return lista;
+  return listItems;
 }
-const assinaturas = lista => Object.fromEntries([...lista].map(([p, b]) => [p, hash(b)]).sort());
-const lido = path => existe(path) ? readFileSync(path) : null;
-const mesmo = (a, b) => a == null ? b == null : b != null && a.equals(b);
+const signatures = listItems => Object.fromEntries([...listItems].map(([p, b]) => [p, hash(b)]).sort());
+const readIfPresent = path => entryAt(path) ? readFileSync(path) : null;
+const sameBytes = (a, b) => a == null ? b == null : b != null && a.equals(b);
 
-function conferirTime(raiz, gerar = false, exigirMolde = true) {
-  const pasta = caminho(raiz, TIME);
-  if (!existsSync(join(pasta, 'team.md'))) falha('Missing team.md');
-  const rodar = (...opcoes) => execFileSync(process.execPath, [montar, pasta, ...opcoes], {
+function checkTeam(projectRoot, generate = false, requireTemplate = true) {
+  const directory = safePath(projectRoot, TEAM_PATH);
+  if (!existsSync(join(directory, 'team.md'))) failWith('Missing team.md');
+  const runCommand = (...settings) => execFileSync(process.execPath, [assembler, directory, ...settings], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
-  rodar('--conferir', ...(exigirMolde ? ['--molde'] : []));
-  const dados = json(join(pasta, 'team.json'));
-  for (const a of dados.agents) {
-    if (!/^[\w-]+$/.test(a.id)) falha('Invalid role id.');
-    if (dados.ferramentas.includes('claude') && !existsSync(caminho(raiz, '.claude/agents/team-' + a.id + '.md'))) {
-      falha('Missing Claude adapter for ' + a.id);
+  runCommand('--conferir', ...(requireTemplate ? ['--molde'] : []));
+  const dataObject = json(join(directory, 'team.json'));
+  if (v2(dataObject) !== modern) failWith('Team and package formats differ.');
+  for (const a of dataObject.agents) {
+    if (!/^[\w-]+$/.test(a.id)) failWith('Invalid role id.');
+    if ((modern ? dataObject.tools : dataObject.ferramentas).includes('claude') && !existsSync(safePath(projectRoot, '.claude/agents/team-' + a.id + '.md'))) {
+      failWith('Missing Claude adapter for ' + a.id);
     }
   }
-  if (gerar) rodar();
-  return dados;
+  if (generate) runCommand();
+  return dataObject;
 }
 
-const titulo = item => item.split(/\r?\n/,1)[0].trim();
-const data = item => item.match(/^## (?:Retro )?(\d{4}-\d\d-\d\d \d\d:\d\d)/)?.[1] ?? '';
-function historico(raiz) {
-  const oficial = caminho(raiz, HIST), local = caminho(raiz, LOCAL);
-  const principal = lido(oficial)?.toString('utf8') ?? '';
-  const alternativo = lido(local)?.toString('utf8') ?? '';
-  const entradas = new Map();
-  for (const corpo of [principal, alternativo]) {
-    exigirSemSegredos(corpo);
-    for (const item of corpo.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m)) {
-      const texto = item.trim(), chave = titulo(texto);
-      // A cópia oficial já consolidada prevalece sobre a mesma entrada do fallback.
-      if (texto && !entradas.has(chave)) entradas.set(chave, texto);
+const title = item => item.split(/\r?\n/,1)[0].trim();
+const timestampOf = item => item.match(/^## (?:Retro )?(\d{4}-\d\d-\d\d \d\d:\d\d)/)?.[1] ?? '';
+function readHistory(projectRoot) {
+  const primary = safePath(projectRoot, HIST), local = safePath(projectRoot, LOCAL);
+  const primaryText = readIfPresent(primary)?.toString('utf8') ?? '';
+  const alternative = readIfPresent(local)?.toString('utf8') ?? '';
+  const records = new Map();
+  for (const bodyText of [primaryText, alternative]) {
+    assertNoSecrets(bodyText);
+    for (const item of bodyText.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m)) {
+      const isText = item.trim(), key = title(isText);
+      if (isText && records.has(key) && records.get(key) !== isText)
+        failWith('History conflict: '+primary+' / '+local);
+      if (isText && !records.has(key)) records.set(key, isText);
     }
   }
-  return { arquivos: [oficial, local].filter(existsSync), texto: [...entradas.values()].sort((a,b) => data(a).localeCompare(data(b))).join('\n\n') };
+  return { arquivos: [primary, local].filter(existsSync), texto: [...records.values()].sort((a,b) => timestampOf(a).localeCompare(timestampOf(b))).join('\n\n') };
 }
 
-function guardar(path, dados) {
+function storeNew(path, dataObject) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, dados, { flag: 'wx', mode: 0o600 });
+  writeFileSync(path, dataObject, { flag: 'wx', mode: 0o600 });
 }
 
-function preparar(proj, modo) {
-  if (!['setup', 'update', 'retro', 'show'].includes(modo)) falha('Expected setup, update, retro or show.');
-  const { raiz, checkout, exclude } = proj;
-  conferirAcesso(join(raiz, TIME));
-  const antes = arquivos(raiz);
-  if (modo === 'setup' && antes.has(TIME + '/team.md')) falha('Team exists. Use update.');
-  if (modo !== 'setup' && !antes.has(TIME + '/team.md')) falha('No team. Use setup.');
+function prepareSession(proj, mode) {
+  if (!['setup', 'update', 'retro', 'show'].includes(mode)) failWith('Expected setup, update, retro or show.');
+  const { raiz: projectRoot, checkout, exclude } = proj;
+  checkAccess(join(projectRoot, TEAM_PATH));
+  const priorBytes = filesAt(projectRoot);
+  if (mode === 'setup' && priorBytes.has(TEAM_PATH + '/team.md')) failWith('Team exists. Use update.');
+  if (mode !== 'setup' && !priorBytes.has(TEAM_PATH + '/team.md')) failWith('No team. Use setup.');
+  if (modern && mode === 'setup' && (priorBytes.size || entryAt(safePath(projectRoot,LOCAL))))
+    failWith('Existing team files. Review occupied paths before setup.');
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'build-with-team-'));
-  const pacote = join(dir, 'pacote');
-  mkdirSync(pacote, { mode: 0o700 });
-  const info = { raiz, checkout, modo, anterior: assinaturas(antes), local: hash(lido(caminho(raiz, LOCAL)) ?? '') };
-  // Escrever o JSON por último para a cópia manter a ordem das fontes.
-  for (const [rel, bytes] of antes) {
-    if (rel !== TIME + '/team.json' && rel !== TIME + '/team.html') guardar(join(pacote, rel), bytes);
+  const stagedPackage = join(dir, modern ? 'package' : 'pacote');
+  mkdirSync(stagedPackage, { mode: 0o700 });
+  const info = { raiz: projectRoot, checkout, modo: mode, format:modern ? 2 : 1, anterior: signatures(priorBytes), local: hash(readIfPresent(safePath(projectRoot, LOCAL)) ?? '') };
+  // Write the JSON last so its copy stays newer than the sources.
+  for (const [rel, bytes] of priorBytes) {
+    if (rel !== TEAM_PATH + '/team.json' && rel !== TEAM_PATH + '/team.html') storeNew(join(stagedPackage, rel), bytes);
   }
-  if (antes.has(TIME + '/team.json')) guardar(join(pacote, TIME + '/team.json'), antes.get(TIME + '/team.json'));
-  const copia = join(pacote, TIME, 'team.json');
-  if (existe(copia)) info.copiaInicial = versaoArquivo(copia);
-  guardar(join(dir, 'codex.json'), JSON.stringify(info));
-  const pagina = join(dir, (modo === 'show' ? 'team' : modo) + '.html');
-  return { dir, pacote, pagina, raiz, modo, acesso: Object.fromEntries(
-    [TIME, '.codex/agents', '.claude/agents'].map(p => [p, acesso(caminho(raiz, p))]).concat([['info/exclude', acesso(exclude)]])),
-    historico: historico(raiz).arquivos };
+  if (priorBytes.has(TEAM_PATH + '/team.json')) storeNew(join(stagedPackage, TEAM_PATH + '/team.json'), priorBytes.get(TEAM_PATH + '/team.json'));
+  const copyPath = join(stagedPackage, TEAM_PATH, 'team.json');
+  if (entryAt(copyPath)) info.copiaInicial = fileVersion(copyPath);
+  storeNew(join(dir, 'codex.json'), JSON.stringify(info));
+  const page = join(dir, (mode === 'show' ? 'team' : mode) + '.html');
+  return { dir, pacote: stagedPackage, pagina: page, raiz: projectRoot, modo: mode, acesso: Object.fromEntries(
+    [TEAM_PATH, '.codex/agents', '.claude/agents'].map(p => [p, accessStatus(safePath(projectRoot, p))]).concat([['info/exclude', accessStatus(exclude)]])),
+    format:info.format, historico: [HIST,LOCAL].map(rel => safePath(projectRoot,rel)).filter(existsSync) };
 }
 
-// Sessão de um único projeto. A pasta de destino nunca é fornecida por um campo editável.
-function sessao(proj, pasta) {
-  const dir = realpathSync(pasta);
-  if (dirname(dir) !== realpathSync(tmpdir()) || !/^build-with-team-[\w-]+$/.test(basename(dir))) falha('Invalid session directory.');
-  const info = json(caminho(dir, 'codex.json'));
+// Bind a session to one project. Never take an installation path from an editable field.
+function readSession(proj, directory) {
+  const dir = realpathSync(directory);
+  if (dirname(dir) !== realpathSync(tmpdir()) || !/^build-with-team-[\w-]+$/.test(basename(dir))) failWith('Invalid session directory.');
+  const info = json(safePath(dir, 'codex.json'));
   if (info.raiz !== proj.raiz || info.checkout !== proj.checkout || !['setup','update','retro','show'].includes(info.modo)) {
-    falha('Session does not belong to this checkout.');
+    failWith('Session does not belong to this checkout.');
   }
-  return { dir, info, pacote: caminho(dir, 'pacote') };
+  if (info.format !== (modern ? 2 : 1)) failWith('Session format changed. Prepare a new draft.');
+  return { dir, info, pacote: safePath(dir, modern ? 'package' : 'pacote') };
 }
 
-function versaoArquivo(path) {
+function fileVersion(path) {
   const st = lstatSync(path, { bigint: true });
   return [st.ino, st.mtimeNs, st.ctimeNs].join('/');
 }
 
-// O Show monta o HTML em uma cópia. Checar a idade do JSON original sempre que
-// estiver usando a cópia inicial, mesmo que os arquivos copiados tenham datas novas.
-function mostrar(proj, s) {
-  if (s.info.modo !== 'show') falha('Expected a show session.');
-  const atuais = arquivos(proj.raiz);
-  if (!isDeepStrictEqual(assinaturas(atuais), s.info.anterior)) falha('Team changed. Prepare show again.');
-  const rel = TIME + '/team.json';
-  const copia = caminho(s.pacote, rel);
-  arquivos(s.pacote); // recusar links na cópia antes de chamar o gerador
-  if (existe(copia) && versaoArquivo(copia) === s.info.copiaInicial) conferirTime(proj.raiz, false, false);
-  conferirTime(s.pacote, true, false);
-  const pagina = caminho(s.dir, 'team.html');
-  substituir(pagina, lido(pagina), readFileSync(caminho(s.pacote, TIME + '/team.html')));
-  return { estado: 'preview', pagina };
+// Show renders a copy. While using the initial copy, check freshness against the original files.
+function previewTeam(proj, s) {
+  if (s.info.modo !== 'show') failWith('Expected a show session.');
+  const currentItems = filesAt(proj.raiz);
+  if (!isDeepStrictEqual(signatures(currentItems), s.info.anterior)) failWith('Team changed. Prepare show again.');
+  const rel = TEAM_PATH + '/team.json';
+  const copyPath = safePath(s.pacote, rel);
+  filesAt(s.pacote); // Reject links before rendering the copy.
+  if (entryAt(copyPath) && fileVersion(copyPath) === s.info.copiaInicial) checkTeam(proj.raiz, false, false);
+  checkTeam(s.pacote, true, false);
+  const page = safePath(s.dir, 'team.html');
+  replaceFile(page, readIfPresent(page), readFileSync(safePath(s.pacote, TEAM_PATH + '/team.html')));
+  return { estado: 'preview', pagina: page };
 }
 
-function conferirRascunho(dir, dados, modo, texto) {
-  const r = jsonSeguro(texto);
-  const h = caminho(dir, 'historico.json');
+function checkDraft(dir, dataObject, mode, isText) {
+  const raw = safeJson(isText);
+  if (v2(raw) !== modern) failWith('Mismatched draft version.');
+  const r = panelData(raw);
+  const h = safePath(dir, modern ? 'history.json' : 'historico.json');
   if (existsSync(h)) {
-    const pagina = json(h);
-    const ultimo = pagina.passos.at(-1);
-    if (pagina.skill !== modo || !['rascunho','gravado'].includes(ultimo?.id) || !isDeepStrictEqual(ultimo.r, r)) {
-      falha('Present the current final draft again before saving.');
+    const page = readPanelHistory(json(h),modern);
+    const last = page.passos.at(-1);
+    if (page.skill !== mode || !['rascunho','gravado'].includes(last?.id) || !isDeepStrictEqual(last.r, r)) {
+      failWith('Present the current final draft again before saving.');
     }
   }
-  const negocio = r.negocio;
-  for (const k of ['negocio','entendi','fora','perguntar_base','atalho','conferir','periodo','aconteceu','propostas','escolhidas','ensaio']) delete r[k];
+  if (modern) {
+    if (!isDeepStrictEqual(approved(raw), dataObject)) failWith('The approved draft differs from team.json.');
+    return r.negocio;
+  }
+  const businessData = r.negocio;
+  for (const k of ['consulta','negocio','entendi','fora','perguntar_base','atalho','conferir','periodo','aconteceu','propostas','escolhidas','ensaio']) delete r[k];
   for (const a of r.agents) delete a.proposta;
-  if (!isDeepStrictEqual(r, dados)) falha('The approved draft differs from team.json.');
-  return negocio;
+  if (!isDeepStrictEqual(r, dataObject)) failWith('The approved draft differs from team.json.');
+  return businessData;
 }
 
-// O negócio não vai no team.json. Conferir os três blocos do molde separadamente.
-function conferirNegocio(dados, negocio, antes, depois) {
-  if (!negocio || !depois || !negocio.produto?.trim() || !Array.isArray(negocio.regras) || !Array.isArray(negocio.fora_do_escopo)) {
-    falha('Expected negocio.md and the approved business draft.');
+// The business document lives outside team.json. Validate its three sections separately.
+function checkBusiness(dataObject, businessData, priorBytes, nextBytes) {
+  if (!businessData || !nextBytes || !businessData.produto?.trim() || !Array.isArray(businessData.regras) || !Array.isArray(businessData.fora_do_escopo)) {
+    failWith('Expected negocio.md and the approved business draft.');
   }
-  // Conferir os blocos pelo conteúdo. Uma mudança de idioma não traduz os títulos existentes.
-  const linhas = texto => texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const [marca, titulo, ...corpo] = linhas(depois.toString('utf8'));
-  const secoes = [];
-  for (const linha of corpo) {
-    if (/^## .+/.test(linha)) secoes.push([]);
-    else if (secoes.length) secoes.at(-1).push(linha);
-    else falha('Unexpected text before the first section of negocio.md.');
+  // Compare section contents. Changing the team language leaves existing headings intact.
+  const lines = isText => isText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const [marker, title, ...bodyText] = lines(nextBytes.toString('utf8'));
+  const sections = [];
+  for (const line of bodyText) {
+    if (/^## .+/.test(line)) sections.push([]);
+    else if (sections.length) sections.at(-1).push(line);
+    else failWith('Unexpected text before the first section of negocio.md.');
   }
-  const lista = (itens, esperados) => esperados.length
-    ? isDeepStrictEqual(itens, esperados)
-    : itens.length === 1 && ['Nenhuma ainda.', 'None yet.'].includes(itens[0]);
-  if (marca !== '<!-- build-with-team · negocio · molde v1 -->' || !/^# .+/.test(titulo) ||
-      (!mesmo(antes, depois) && !titulo.endsWith(dados.projeto)) || secoes.length !== 3 ||
-      !isDeepStrictEqual(secoes[0], linhas(negocio.produto)) ||
-      !lista(secoes[1], negocio.regras.map((x,i) => (i + 1) + '. ' + x.trim())) ||
-      !lista(secoes[2], negocio.fora_do_escopo.map(x => '- ' + x.trim()))) {
-    falha('negocio.md differs from the approved draft. Check the business template.');
+  const listItems = (items, expectedItems) => expectedItems.length
+    ? isDeepStrictEqual(items, expectedItems)
+    : items.length === 1 && ['Nenhuma ainda.', 'None yet.'].includes(items[0]);
+  if (marker !== (modern ? '<!-- build-with-team · business · template v2 -->' : '<!-- build-with-team · negocio · molde v1 -->') || !/^# .+/.test(title) ||
+      (!sameBytes(priorBytes, nextBytes) && !title.endsWith(dataObject.projeto)) || sections.length !== 3 ||
+      !isDeepStrictEqual(sections[0], lines(businessData.produto)) ||
+      !listItems(sections[1], businessData.regras.map((x,i) => (i + 1) + '. ' + x.trim())) ||
+      !listItems(sections[2], businessData.fora_do_escopo.map(x => '- ' + x.trim()))) {
+    failWith('negocio.md differs from the approved draft. Check the business template.');
   }
 }
 
-// Gera apenas na sessão privada. Uma edição anterior no pacote precisa ser
-// resolvida por quem montou o rascunho, nunca substituída silenciosamente.
-function prepararNegocio(s) {
-  const r = json(caminho(s.dir, 'rascunho.json'));
-  const rel = TIME + '/negocio.md', alvo = caminho(s.pacote, rel);
-  const atual = lido(alvo), novo = Buffer.from(gerarNegocio(r));
-  conferirNegocio(r, r.negocio, atual, novo);
-  if (!mesmo(atual, novo)) {
-    if ((atual ? hash(atual) : undefined) !== s.info.anterior[rel]) {
-      falha('Business file changed in the package. Review it before regenerating.');
+// Generate only in the private session. Report any existing package edit before replacing it.
+function stageBusiness(s) {
+  const r = panelData(json(safePath(s.dir, modern ? 'draft.json' : 'rascunho.json')));
+  const rel = BUSINESS, destination = safePath(s.pacote, rel);
+  const currentValue = readIfPresent(destination), nextValue = Buffer.from(makeBusiness(r));
+  checkBusiness(r, r.negocio, currentValue, nextValue);
+  if (!sameBytes(currentValue, nextValue)) {
+    if ((currentValue ? hash(currentValue) : undefined) !== s.info.anterior[rel]) {
+      failWith('Business file changed in the package. Review it before regenerating.');
     }
-    if (atual) substituir(alvo, atual, novo);
-    else guardar(alvo, novo);
+    if (currentValue) replaceFile(destination, currentValue, nextValue);
+    else storeNew(destination, nextValue);
   }
   return { estado: 'staged', arquivo: rel };
 }
 
-// As áreas versionadas continuam visíveis no Git, incluindo arquivos novos.
-function exclusoes(raiz) {
+// Keep tracked areas visible in Git, including new files.
+function exclusions(projectRoot) {
   return ['.agents/team/', '.codex/agents/team_*.toml', '.claude/agents/team-*.md', '/.build-with-team/']
-    .filter(l => !git(raiz, 'ls-files', '--', l.replace(/^\//, '')));
+    .filter(l => !git(projectRoot, 'ls-files', '--', l.replace(/^\//, '')));
 }
 
-// Não ler configurações do Claude sem uma proposta opcional explícita.
-const AJUSTES = '.claude/settings.local.json';
-function permissoes(raiz, s, dados, alteracoes) {
-  const pedido = lido(caminho(s.dir, 'permissoes.json'));
-  if (!pedido) return null;
-  const path = caminho(raiz, AJUSTES);
-  if (git(raiz, 'ls-files', '--', AJUSTES)) falha('Refusing tracked Claude settings.');
-  const antes = lido(path);
-  const config = antes ? jsonSeguro(antes.toString('utf8')) : {};
-  const plano = proporPermissoes(dados, jsonSeguro(pedido.toString('utf8')), config);
-  if (plano.adicionar.length) {
-    const depois = Buffer.from(JSON.stringify(plano.config, null, 2) + '\n');
-    alteracoes.push({ rel: AJUSTES, path, antes, depois });
+// Read Claude settings only for an explicit optional permission proposal.
+const SETTINGS = '.claude/settings.local.json';
+function permissions(projectRoot, s, dataObject, changes) {
+  const requestText = readIfPresent(safePath(s.dir, modern ? 'permissions.json' : 'permissoes.json'));
+  if (!requestText) return null;
+  const path = safePath(projectRoot, SETTINGS);
+  if (git(projectRoot, 'ls-files', '--', SETTINGS)) failWith('Refusing tracked Claude settings.');
+  const priorBytes = readIfPresent(path);
+  const config = priorBytes ? safeJson(priorBytes.toString('utf8')) : {};
+  const plan = proposePermissions(panelData(dataObject), safeJson(requestText.toString('utf8')), config);
+  if (plan.adicionar.length) {
+    const nextBytes = Buffer.from(JSON.stringify(plan.config, null, 2) + '\n');
+    changes.push({ rel: SETTINGS, path, antes: priorBytes, depois: nextBytes });
   }
-  return { adicionar: plano.adicionar, assinatura: [hash(pedido), antes && hash(antes)] };
+  return { adicionar: plan.adicionar, assinatura: [hash(requestText), priorBytes && hash(priorBytes)] };
 }
 
-// O recibo usa exatamente os dados que produziram o resumo. Não reabrir
-// os arquivos para assinar uma versão que a pessoa ainda não viu.
-function assinaturaInstalacao(s, lista, rascunho, ajustes) {
-  return hash(JSON.stringify([s.info, assinaturas(lista), hash(rascunho), ajustes?.assinatura]));
+// Sign exactly what produced the displayed plan. Reopening files here could sign unseen changes.
+function installationSignature(s, listItems, draftText, adjustments) {
+  return hash(JSON.stringify([s.info, signatures(listItems), hash(draftText), adjustments?.assinatura]));
 }
 
-function verificar(proj, s, instalando = false) {
-  const { raiz } = proj;
-  const instalados = arquivos(raiz);
-  if (!isDeepStrictEqual(assinaturas(instalados), assinaturas(arquivos(s.pacote)))) falha('Installation incomplete or changed.');
-  const prova = caminho(s.dir, 'instalado.json');
-  const dados = conferirTime(raiz);
-  const rascunho = ler(caminho(s.dir, 'rascunho.json'));
-  conferirRascunho(s.dir, dados, s.info.modo, rascunho);
-  const pendentes = permissoes(raiz, s, dados, []);
-  const assinatura = assinaturaInstalacao(s, instalados, rascunho, pendentes);
-  if (!instalando && (!existsSync(prova) || json(prova).assinatura !== assinatura)) falha('No verified installation for this draft.');
-  if (pendentes && (pendentes.adicionar.length || !git(raiz, 'check-ignore', '--', AJUSTES))) {
-    falha('Claude permissions missing or settings visible to Git.');
+function verifyInstallation(proj, s, installing = false) {
+  const { raiz: projectRoot } = proj;
+  const installedFiles = filesAt(projectRoot);
+  if (!isDeepStrictEqual(signatures(installedFiles), signatures(filesAt(s.pacote)))) failWith('Installation incomplete or changed.');
+  const proofFile = safePath(s.dir, modern ? 'installed.json' : 'instalado.json');
+  const dataObject = checkTeam(projectRoot);
+  const draftText = readText(safePath(s.dir, modern ? 'draft.json' : 'rascunho.json'));
+  checkDraft(s.dir, dataObject, s.info.modo, draftText);
+  const pending = permissions(projectRoot, s, dataObject, []);
+  const signature = installationSignature(s, installedFiles, draftText, pending);
+  if (!installing && (!existsSync(proofFile) || json(proofFile).assinatura !== signature)) failWith('No verified installation for this draft.');
+  if (pending && (pending.adicionar.length || !git(projectRoot, 'check-ignore', '--', SETTINGS))) {
+    failWith('Claude permissions missing or settings visible to Git.');
   }
-  const regras = ler(proj.exclude).split(/\r?\n/);
-  for (const linha of exclusoes(raiz)) {
-    if (!regras.includes(linha)) falha('Missing Git exclude: ' + linha);
-    const sujos = git(raiz, 'ls-files', '--others', '--exclude-standard', '--', linha.replace(/^\//, ''));
-    if (sujos) falha('Team files outside the local Git exclude: ' + sujos);
+  const rules = readText(proj.exclude).split(/\r?\n/);
+  for (const line of exclusions(projectRoot)) {
+    if (!rules.includes(line)) failWith('Missing Git exclude: ' + line);
+    const untracked = git(projectRoot, 'ls-files', '--others', '--exclude-standard', '--', line.replace(/^\//, ''));
+    if (untracked) failWith('Team files outside the local Git exclude: ' + untracked);
   }
-  if (instalando) guardar(prova, JSON.stringify({ assinatura }));
-  return { estado: 'installed', raiz, agentes: dados.agents.length, arquivos: instalados.size, carregamento: 'unverified' };
+  if (installing) storeNew(proofFile, JSON.stringify({ assinatura: signature }));
+  return { estado: 'installed', raiz: projectRoot, agentes: dataObject.agents.length, arquivos: installedFiles.size, carregamento: 'unverified' };
 }
 
-function planejar(proj, s, gerar) {
-  const { raiz, exclude } = proj;
-  conferirAcesso(join(raiz, TIME));
-  const anterior = arquivos(raiz);
-  if (!isDeepStrictEqual(assinaturas(anterior), s.info.anterior) ||
-      hash(lido(caminho(raiz, LOCAL)) ?? '') !== s.info.local) falha('Team changed since preparation. Review a new draft.');
-  const pacote = arquivos(s.pacote);
-  conferirAcesso(join(s.pacote, TIME));
-  const dados = conferirTime(s.pacote, gerar);
-  const rascunho = ler(caminho(s.dir, 'rascunho.json'));
-  const negocio = conferirRascunho(s.dir, dados, s.info.modo, rascunho);
-  const hist = historico(raiz).texto;
-  const novoHist = pacote.get(HIST)?.toString('utf8') ?? '';
+function planInstall(proj, s, generate) {
+  const { raiz: projectRoot, exclude } = proj;
+  checkAccess(join(projectRoot, TEAM_PATH));
+  const previousValue = filesAt(projectRoot);
+  if (!isDeepStrictEqual(signatures(previousValue), s.info.anterior) ||
+      hash(readIfPresent(safePath(projectRoot, LOCAL)) ?? '') !== s.info.local) failWith('Team changed since preparation. Review a new draft.');
+  const stagedPackage = filesAt(s.pacote);
+  if (modern && !previousValue.size && s.info.modo !== 'setup') failWith('Missing existing team.');
+  if (modern && previousValue.size) {
+    const prior = previousValue.get(TEAM_PATH+'/team.json');
+    if (!prior) failWith('Missing team.json. Reconcile the team before writing.');
+    verifyFiles(join(projectRoot,TEAM_PATH), safeJson(prior.toString()));
+  }
+  checkAccess(join(s.pacote, TEAM_PATH));
+  const dataObject = checkTeam(s.pacote, generate);
+  const draftText = readText(safePath(s.dir, modern ? 'draft.json' : 'rascunho.json'));
+  const businessData = checkDraft(s.dir, dataObject, s.info.modo, draftText);
+  const hist = readHistory(projectRoot).texto;
+  const updatedHistory = stagedPackage.get(HIST)?.toString('utf8') ?? '';
   if (s.info.modo === 'retro') {
-    const extra = novoHist.slice(hist.length);
-    if (!novoHist.startsWith(hist) || (hist && !/^\r?\n/.test(extra)) || !extra.trimStart().startsWith('## Retro ')) {
-      falha('Keep the previous history and append the new Retro entry.');
+    const extra = updatedHistory.slice(hist.length);
+    if (!updatedHistory.startsWith(hist) || (hist && !/^\r?\n/.test(extra)) || !extra.trimStart().startsWith('## Retro ')) {
+      failWith('Keep the previous history and append the new Retro entry.');
     }
-    validarEntrada(extra);
-    if (hist.split(/\r?\n/).includes(titulo(extra.trim()))) falha('This Retro heading already exists.');
-  } else if (!mesmo(anterior.get(HIST), pacote.get(HIST))) falha('Only retro can change history during installation.');
-  const relNegocio = TIME + '/negocio.md';
-  if (negocio || s.info.modo === 'setup' || !mesmo(anterior.get(relNegocio), pacote.get(relNegocio))) {
-    conferirNegocio(dados, negocio, anterior.get(relNegocio), pacote.get(relNegocio));
+    validateEntry(extra);
+    if (hist.split(/\r?\n/).includes(title(extra.trim()))) failWith('This Retro heading already exists.');
+  } else if (!sameBytes(previousValue.get(HIST), stagedPackage.get(HIST))) failWith('Only retro can change history during installation.');
+  const businessPath = BUSINESS;
+  if (businessData || s.info.modo === 'setup' || !sameBytes(previousValue.get(businessPath), stagedPackage.get(businessPath))) {
+    checkBusiness(panelData(dataObject), businessData, previousValue.get(businessPath), stagedPackage.get(businessPath));
   }
-  pacote.set(TIME + '/team.html', readFileSync(join(s.pacote, TIME, 'team.html')));
-  const esperados = new Set();
-  for (const a of dados.agents) {
-    esperados.add(TIME + '/' + a.id + '.md');
-    if (dados.ferramentas.includes('codex')) esperados.add('.codex/agents/team_' + a.id.replaceAll('-', '_') + '.toml');
-    if (dados.ferramentas.includes('claude')) esperados.add('.claude/agents/team-' + a.id + '.md');
+  stagedPackage.set(TEAM_PATH + '/team.html', readFileSync(join(s.pacote, TEAM_PATH, 'team.html')));
+  const expectedItems = new Set();
+  for (const a of dataObject.agents) {
+    expectedItems.add(TEAM_PATH + '/' + a.id + '.md');
+    if ((modern ? dataObject.tools : dataObject.ferramentas).includes('codex')) expectedItems.add('.codex/agents/team_' + a.id.replaceAll('-', '_') + '.toml');
+    if ((modern ? dataObject.tools : dataObject.ferramentas).includes('claude')) expectedItems.add('.claude/agents/team-' + a.id + '.md');
   }
-  const alteracoes = [];
-  for (const rel of new Set([...anterior.keys(), ...pacote.keys()])) {
-    const antes = anterior.get(rel), depois = pacote.get(rel);
-    if (mesmo(antes, depois)) continue;
-    if (!/^[.]agents\/team\/(team\.(md|json|html)|negocio\.md|historico\.md)$/.test(rel)) {
-      if (depois && !esperados.has(rel)) falha('Unexpected role or adapter: ' + rel);
-      if (!depois && esperados.has(rel)) falha('Missing file: ' + rel);
+  const changes = [];
+  for (const rel of new Set([...previousValue.keys(), ...stagedPackage.keys()])) {
+    const priorBytes = previousValue.get(rel), nextBytes = stagedPackage.get(rel);
+    if (sameBytes(priorBytes, nextBytes)) continue;
+    if (!/^[.]agents\/team\/(team\.(md|json|html)|negocio\.md|historico\.md|business\.md|history\.md)$/.test(rel)) {
+      if (nextBytes && !expectedItems.has(rel)) failWith('Unexpected role or adapter: ' + rel);
+      if (!nextBytes && expectedItems.has(rel)) failWith('Missing file: ' + rel);
     }
-    alteracoes.push({ rel, path: caminho(raiz, rel), antes, depois });
+    changes.push({ rel, path: safePath(projectRoot, rel), antes: priorBytes, depois: nextBytes });
   }
-  // Se o conteúdo do JSON for o mesmo, ainda assim ele precisa vir depois de um papel modificado.
-  const dadosRel = TIME + '/team.json';
-  if (!alteracoes.some(x => x.rel === dadosRel) && alteracoes.some(x => x.rel.startsWith(TIME + '/') && x.rel.endsWith('.md'))) {
-    alteracoes.push({ rel: dadosRel, path: caminho(raiz, dadosRel), antes: anterior.get(dadosRel), depois: pacote.get(dadosRel) });
+  // Even unchanged JSON must be written after an updated role.
+  const dataPath = TEAM_PATH + '/team.json';
+  if (!changes.some(x => x.rel === dataPath) && changes.some(x => x.rel.startsWith(TEAM_PATH + '/') && x.rel.endsWith('.md'))) {
+    changes.push({ rel: dataPath, path: safePath(projectRoot, dataPath), antes: previousValue.get(dataPath), depois: stagedPackage.get(dataPath) });
   }
-  const ajustes = permissoes(raiz, s, dados, alteracoes);
-  const antes = lido(exclude);
-  const atual = antes?.toString('utf8') ?? '';
-  const faltam = exclusoes(raiz).filter(l => !atual.split(/\r?\n/).includes(l));
-  if (ajustes) {
-    // Também proteger os arquivos temporários no caso de interrupção.
-    for (const sufixo of ['', '.*.tmp', '.*.tmp.original']) {
-      const regra = '/' + AJUSTES + sufixo;
-      if (!atual.split(/\r?\n/).includes(regra)) faltam.push(regra);
+  const adjustments = permissions(projectRoot, s, dataObject, changes);
+  const priorBytes = readIfPresent(exclude);
+  const currentValue = priorBytes?.toString('utf8') ?? '';
+  const missingExclusions = exclusions(projectRoot).filter(l => !currentValue.split(/\r?\n/).includes(l));
+  if (adjustments) {
+    // Protect temporary files too in case installation is interrupted.
+    for (const suffix of ['', '.*.tmp', '.*.tmp.original']) {
+      const rule = '/' + SETTINGS + suffix;
+      if (!currentValue.split(/\r?\n/).includes(rule)) missingExclusions.push(rule);
     }
   }
-  if (faltam.length) {
-    const depois = Buffer.from(atual + (atual && !atual.endsWith('\n') ? '\n' : '') + faltam.join('\n') + '\n');
-    alteracoes.unshift({ rel: 'info/exclude', path: exclude, antes, depois });
+  if (missingExclusions.length) {
+    const nextBytes = Buffer.from(currentValue + (currentValue && !currentValue.endsWith('\n') ? '\n' : '') + missingExclusions.join('\n') + '\n');
+    changes.unshift({ rel: 'info/exclude', path: exclude, antes: priorBytes, depois: nextBytes });
   }
-  alteracoes.sort((a,b) => Number(a.rel === dadosRel) - Number(b.rel === dadosRel));
-  const assinatura = hash(JSON.stringify([assinaturaInstalacao(s, pacote, rascunho, ajustes), hash(antes ?? ''),
-    alteracoes.map(x => [x.rel, x.depois && hash(x.depois)]).sort()]));
-  return { assinatura, alteracoes, resumo: { estado: 'prepared', raiz, adicionaAoExclude: faltam,
-    ...(ajustes && { permissoes: ajustes.adicionar }),
-    gravar: alteracoes.filter(x => x.depois).map(x => x.rel), remover: alteracoes.filter(x => !x.depois).map(x => x.rel) } };
+  changes.sort((a,b) => Number(a.rel === dataPath) - Number(b.rel === dataPath));
+  const signature = hash(JSON.stringify([installationSignature(s, stagedPackage, draftText, adjustments), hash(priorBytes ?? ''),
+    changes.map(x => [x.rel, x.depois && hash(x.depois)]).sort()]));
+  return { assinatura: signature, alteracoes: changes, resumo: { estado: 'prepared', raiz: projectRoot, adicionaAoExclude: missingExclusions,
+    ...(adjustments && { permissoes: adjustments.adicionar }),
+    gravar: changes.filter(x => x.depois).map(x => x.rel), remover: changes.filter(x => !x.depois).map(x => x.rel) } };
 }
 
-function substituir(path, antes, depois, aoAplicar) {
-  const conferir = alvo => {
-    if (existe(alvo)?.isSymbolicLink() || !mesmo(lido(alvo), antes)) falha('File changed: ' + path);
+function replaceFile(path, priorBytes, nextBytes, onApply) {
+  const check = destination => {
+    if (entryAt(destination)?.isSymbolicLink() || !sameBytes(readIfPresent(destination), priorBytes)) failWith('File changed: ' + path);
   };
-  conferir(path);
+  check(path);
   const temp = path + '.' + randomUUID() + '.tmp';
-  const anterior = temp + '.original';
-  if (depois) writeFileSync(temp, depois, { flag: 'wx', mode: existe(path)?.mode ?? 0o600 });
-  let movido = false;
+  const previousValue = temp + '.original';
+  if (nextBytes) writeFileSync(temp, nextBytes, { flag: 'wx', mode: entryAt(path)?.mode ?? 0o600 });
+  let moved = false;
   try {
-    if (antes) {
-      // Conferir o arquivo realmente retirado, inclusive uma edição durante a escrita.
-      renameSync(path, anterior);
-      movido = true;
-      conferir(anterior);
+    if (priorBytes) {
+      // Check the bytes actually removed to catch edits during the write.
+      renameSync(path, previousValue);
+      moved = true;
+      check(previousValue);
     }
-    // Um novo arquivo que chegar nesse intervalo não pode ser sobrescrito.
-    if (depois) linkSync(temp, path);
-    // A alteração já aconteceu, mesmo se a limpeza dos temporários falhar.
-    aoAplicar?.();
+    // Do not overwrite another file created between removal and replacement.
+    if (nextBytes) linkSync(temp, path);
+    // The replacement has happened even if temporary-file cleanup fails.
+    onApply?.();
   } catch (e) {
-    if (movido) {
-      try { linkSync(anterior, path); }
-      catch { falha(e.message + '\nRecover original: ' + anterior); }
-      unlinkSync(anterior);
+    if (moved) {
+      try { linkSync(previousValue, path); }
+      catch { failWith(e.message + '\nRecover original: ' + previousValue); }
+      unlinkSync(previousValue);
     }
     throw e;
   } finally {
-    if (depois) unlinkSync(temp);
+    if (nextBytes) {
+      try { unlinkSync(temp); }
+      catch (e) { throw Object.assign(new Error(e.message+'\nCheck temporary file: '+temp), {pendingPath:path}); }
+    }
   }
-  if (movido) unlinkSync(anterior);
+  if (moved) unlinkSync(previousValue);
 }
 
-function instalar(proj, s, plano) {
+function install(proj, s, plan) {
   const backup = mkdtempSync(join(s.dir, 'backup-'));
-  const feitos = [], criadas = [];
-  for (const x of plano.alteracoes) if (x.antes) guardar(join(backup, x.rel), x.antes);
-  guardar(join(backup, 'plano.json'), JSON.stringify(plano.resumo));
+  const applied = [], createdDirs = [];
+  for (const x of plan.alteracoes) if (x.antes) storeNew(join(backup, x.rel), x.antes);
+  storeNew(join(backup, modern ? 'plan.json' : 'plano.json'), JSON.stringify(plan.resumo));
   try {
-    for (const x of plano.alteracoes) {
-      const pastas = [];
-      for (let p = dirname(x.path); !existe(p); p = dirname(p)) pastas.unshift(p);
-      for (const p of pastas) { mkdirSync(p, { mode: 0o700 }); criadas.push(p); }
-      if (x.rel === AJUSTES) {
-        for (const sufixo of ['', '.check.tmp', '.check.tmp.original']) {
-          if (!git(proj.raiz, 'check-ignore', '--', AJUSTES + sufixo)) falha('Claude settings must stay private.');
+    for (const x of plan.alteracoes) {
+      const folders = [];
+      for (let p = dirname(x.path); !entryAt(p); p = dirname(p)) folders.unshift(p);
+      for (const p of folders) { mkdirSync(p, { mode: 0o700 }); createdDirs.push(p); }
+      if (x.rel === SETTINGS) {
+        for (const suffix of ['', '.check.tmp', '.check.tmp.original']) {
+          if (!git(proj.raiz, 'check-ignore', '--', SETTINGS + suffix)) failWith('Claude settings must stay private.');
         }
       }
-      x.original = existe(x.path);
-      substituir(x.path, x.antes, x.depois, () => feitos.push(x));
+      x.original = entryAt(x.path);
+      replaceFile(x.path, x.antes, x.depois, () => applied.push(x));
     }
-    return { ...verificar(proj, s, true), backup };
+    return { ...verifyInstallation(proj, s, true), backup };
   } catch (e) {
-    const falhas = [];
-    for (const x of feitos.reverse()) {
+    const failures = [];
+    for (const x of applied.reverse()) {
+      // An incomplete rollback must never expose private files to git.
+      if (x.rel === 'info/exclude' && (failures.length || (e.pendingPath && e.pendingPath !== proj.exclude) ||
+          e.message.includes('Recover original:'))) { failures.push(x.rel); continue; }
       try {
-        substituir(x.path, x.depois, x.antes);
+        replaceFile(x.path, x.depois, x.antes);
         if (x.original) {
           chmodSync(x.path, x.original.mode & 0o777);
           utimesSync(x.path, x.original.atimeMs / 1000, x.original.mtimeMs / 1000);
         }
-      } catch { falhas.push(x.rel); }
+      } catch { failures.push(x.rel); }
     }
-    for (const p of criadas.reverse()) try { rmdirSync(p); } catch { falhas.push(p); }
-    falha(e.message + '\nBackup: ' + backup + (falhas.length ? '\nCheck rollback: ' + falhas.join(', ') : ''));
+    for (const p of createdDirs.reverse()) try { rmdirSync(p); } catch { failures.push(p); }
+    failWith(e.message + '\nBackup: ' + backup + (failures.length ? '\nCheck rollback: ' + failures.join(', ') : ''));
   }
 }
 
-function anotar(raiz, entrada, corrigir) {
-  if (!existsSync(caminho(raiz, TIME + '/team.md'))) falha('No team. Use setup.');
-  const item = ler(entrada).trim();
-  validarEstrutura(item);
-  const separar = texto => texto.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m);
-  const atual = historico(raiz);
-  for (const path of atual.arquivos) {
-    const antes = lido(path);
-    const partes = separar(antes.toString('utf8'));
-    const indice = partes.findIndex(x => titulo(x) === titulo(item));
-    if (indice < 0) continue;
-    if (partes[indice].trim() === item) return { estado: 'unchanged', arquivos: atual.arquivos };
-    if (!corrigir) falha('Entry exists. Review it before using --corrigir.');
-    partes[indice] = item + (indice === partes.length - 1 ? '\n' : '\n\n');
-    substituir(path, antes, Buffer.from(partes.join('')));
-    return { estado: 'corrected', path };
+function recordEntry(projectRoot, inputFile, correctEntry) {
+  if (!existsSync(safePath(projectRoot, TEAM_PATH + '/team.md'))) failWith('No team. Use setup.');
+  const item = readText(inputFile).trim();
+  validateStructure(item);
+  const splitEntries = isText => isText.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m);
+  const currentValue = readHistory(projectRoot);
+  const edits = [];
+  for (const path of currentValue.arquivos) {
+    const priorBytes = readIfPresent(path);
+    const parts = splitEntries(priorBytes.toString('utf8'));
+    const index = parts.findIndex(x => title(x) === title(item));
+    if (index < 0) continue;
+    if (parts[index].trim() === item) return { estado: 'unchanged', arquivos: currentValue.arquivos };
+    if (!correctEntry) failWith('Entry exists. Review it before using '+(modern ? '--correct.' : '--corrigir.'));
+    parts[index] = item + (index === parts.length - 1 ? '\n' : '\n\n');
+    edits.push({path,antes: priorBytes,after:Buffer.from(parts.join(''))});
   }
-  if (corrigir) falha('No matching entry to correct.');
-  validarEntrada(item);
+  if (edits.length) {
+    const done = [];
+    try {
+      for (const edit of edits) replaceFile(edit.path,edit.antes,edit.after,() => done.push(edit));
+    } catch (error) {
+      for (const edit of done.reverse()) replaceFile(edit.path,edit.after,edit.antes);
+      throw error;
+    }
+    return { estado:'corrected',path:edits[0].path };
+  }
+  if (correctEntry) failWith('No matching entry to correct.');
+  validateEntry(item);
   for (const rel of [HIST, LOCAL]) {
-    const path = caminho(raiz, rel);
-    if (rel === LOCAL && !git(raiz, 'check-ignore', '--', rel)) falha('Local history must be ignored by Git.');
-    const antes = lido(path);
+    const path = safePath(projectRoot, rel);
+    if (rel === LOCAL && !git(projectRoot, 'check-ignore', '--', rel)) failWith('Local history must be ignored by Git.');
+    const priorBytes = readIfPresent(path);
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      const fim = Buffer.from((antes?.length ? '\n\n' : '') + item + '\n');
-      substituir(path, antes, Buffer.concat([antes ?? Buffer.alloc(0), fim]));
+      const end = Buffer.from((priorBytes?.length ? '\n\n' : '') + item + '\n');
+      replaceFile(path, priorBytes, Buffer.concat([priorBytes ?? Buffer.alloc(0), end]));
       return { estado: 'recorded', path };
     } catch (e) {
       if (rel !== HIST || !['EACCES','EPERM','EROFS'].includes(e.code)) throw e;
@@ -456,61 +508,131 @@ function anotar(raiz, entrada, corrigir) {
   }
 }
 
-// Entrada única do painel visual. A retomada nunca repete abertura:
-// esse passo apaga as escolhas anteriores e consome resposta.txt.
-async function painel(proj, s) {
-  const { modo } = s.info;
-  let pagina;
-  if (modo === 'show') {
-    pagina = mostrar(proj, s).pagina;
+// On resume, skip opening. It would reset previous choices and consume the pending reply.
+async function servePanel(proj, s) {
+  const { modo: mode } = s.info;
+  let page;
+  if (mode === 'show') {
+    page = previewTeam(proj, s).pagina;
   } else {
-    pagina = caminho(s.dir, modo + '.html');
-    const hist = caminho(s.dir, 'historico.json');
-    if (!existe(hist)) {
-      if (existe(pagina) || existe(caminho(s.dir, 'resposta.txt'))) falha('Incomplete session. Check the draft before opening.');
-      execFileSync(process.execPath, [join(dirname(montar), 'passo.mjs'), 'abertura', '--skill', modo], {
+    page = safePath(s.dir, mode + '.html');
+    const hist = safePath(s.dir, modern ? 'history.json' : 'historico.json');
+    if (!entryAt(hist)) {
+      if (entryAt(page) || entryAt(safePath(s.dir, modern ? 'answer.txt' : 'resposta.txt'))) failWith('Incomplete session. Check the draft before opening.');
+      execFileSync(process.execPath, [join(dirname(assembler), 'step.mjs'), 'abertura', '--skill', mode], {
         cwd: proj.checkout, env: { ...process.env, SAIDA: s.dir }, encoding: 'utf8', stdio: 'pipe',
       });
     } else {
-      const h = json(hist);
-      if (!h.codex || h.skill !== modo || !h.passos?.length) falha('Invalid panel history.');
+      const h = readPanelHistory(json(hist),modern);
+      if (!h.codex || h.skill !== mode || !h.passos?.length) failWith('Invalid panel history.');
     }
   }
-  return { estado: 'listening', modo, url: await iniciarPainel(pagina) };
+  return { estado: 'listening', modo: mode, url: await startPanel(page) };
+}
+
+// Rebuild the private package only. The original is never regenerated in place.
+function stage(proj,s) {
+  if (!modern || s.info.modo === 'show') failWith('Expected an editable version 2 session.');
+  const draft = json(safePath(s.dir,'draft.json'));
+  const view = panelData(draft);
+  useLanguage(view.idioma, true);
+  const issues = validate(view);
+  if (issues.length) failWith(issues.join('\n'));
+  const files = renderTeam(draft);
+  const existing = filesAt(s.pacote);
+  const previous = filesAt(proj.raiz);
+  if (!isDeepStrictEqual(signatures(previous),s.info.anterior)) failWith('Team changed. Prepare a new session.');
+  const prior = previous.get(TEAM_PATH+'/team.json');
+  if (prior) {
+    const old = safeJson(prior.toString());
+    if (old.language !== draft.language && !draft.template_language &&
+        (old.template_language ?? old.language) !== draft.language && draft.rewrite !== true)
+      failWith('Retain the previous template_language or approve a rewrite.');
+    verifyFiles(join(proj.raiz,TEAM_PATH),old);
+    for (const file of renderTeam(old).keys()) {
+      if (!files.has(file)) files.set(file,null);
+    }
+  }
+  for (const [file,content] of files) {
+    const current = existing.get(file);
+    if (current && !previous.has(file) && current.toString() !== content) failWith('Occupied path: '+file);
+    if (current && previous.has(file) && !sameBytes(current,previous.get(file)) && current.toString() !== content)
+      failWith('Review changed file: '+file);
+  }
+  if (draft.business) {
+    const current = existing.get(BUSINESS);
+    let changed = !current;
+    if (current) {
+      try { checkBusiness(view,view.negocio,current,current); }
+      catch { changed = true; }
+    }
+    if (changed) stageBusiness(s);
+  }
+  for (const [file,content] of files) {
+    const path = safePath(s.pacote,file), current = existing.get(file);
+    if (content === null) { if (current) replaceFile(path,current,null); continue; }
+    if (current?.toString() === content) continue;
+    if (current) replaceFile(path,current,Buffer.from(content));
+    else storeNew(path,content);
+  }
+  return {status:'staged',files:[...files.keys()]};
 }
 
 function main() {
-  const [acao, arg, ...flags] = process.argv.slice(2);
-  const proj = projeto();
-  if (acao === 'preparar') return preparar(proj, arg);
-  if (acao === 'historico') return historico(proj.raiz);
-  if (acao === 'anotar') return anotar(proj.raiz, arg, flags.includes('--corrigir'));
-  if (!['negocio','conferir','pronto','instalar','verificar','mostrar','painel'].includes(acao)) falha('Expected preparar, painel, mostrar, negocio, conferir, pronto, instalar, verificar, historico or anotar.');
-  const s = sessao(proj, arg);
-  if (acao === 'painel') return painel(proj, s);
-  if (acao === 'mostrar') return mostrar(proj, s);
-  if (s.info.modo === 'show') falha('Show only allows a preview.');
-  if (acao === 'verificar') return verificar(proj, s);
-  if (acao === 'instalar' && !flags.includes('--aprovado')) falha('Approval required.');
-  if (existsSync(caminho(s.dir, 'instalado.json'))) {
-    if (acao === 'instalar') return verificar(proj, s);
-    falha('Session already installed. Prepare a new draft.');
+  const [command,arg,...options] = process.argv.slice(2);
+  const aliases = {prepare:'preparar',panel:'painel',preview:'mostrar',business:'negocio',check:'conferir',
+    ready:'pronto',install:'instalar',verify:'verificar',history:'historico',record:'anotar'};
+  const action = aliases[command] ?? command;
+  const flags = options.map(x => ({'--approved':'--aprovado','--remove':'--remover',
+    '--permissions':'--permissoes','--correct':'--corrigir'})[x] ?? x);
+  const proj = projectInfo();
+  if (action === 'preparar') selectFormat(proj.raiz, command === 'prepare' && arg === 'setup');
+  else if (['historico','anotar'].includes(action)) selectFormat(proj.raiz,false);
+  else if (arg) {
+    const dir = realpathSync(arg);
+    if (dirname(dir) !== realpathSync(tmpdir()) || !/^build-with-team-[\w-]+$/.test(basename(dir))) failWith('Invalid session directory.');
+    const info = json(safePath(dir,'codex.json'));
+    selectFormat(proj.raiz,info.modo === 'setup' && info.format === 2);
   }
-  if (acao === 'negocio') return prepararNegocio(s);
-  const plano = planejar(proj, s, acao === 'conferir');
-  const recibo = caminho(s.dir, 'preparado.json');
-  if (acao === 'conferir') {
-    const registro = { assinatura: plano.assinatura };
-    substituir(recibo, lido(recibo), Buffer.from(JSON.stringify(registro)));
-    return plano.resumo;
+  if (action === 'preparar') return prepareSession(proj, arg);
+  if (action === 'historico') return readHistory(proj.raiz);
+  if (action === 'anotar') return recordEntry(proj.raiz, arg, flags.includes('--corrigir'));
+  if (!['stage','negocio','conferir','pronto','instalar','verificar','mostrar','painel'].includes(action)) failWith('Expected prepare, panel, preview, business, stage, check, ready, install, verify, history or record.');
+  const s = readSession(proj, arg);
+  if (action === 'stage') return stage(proj,s);
+  if (action === 'painel') return servePanel(proj, s);
+  if (action === 'mostrar') return previewTeam(proj, s);
+  if (s.info.modo === 'show') failWith('Show only allows a preview.');
+  if (action === 'verificar') return verifyInstallation(proj, s);
+  if (action === 'instalar' && !flags.includes('--aprovado')) failWith('Approval required.');
+  if (existsSync(safePath(s.dir, modern ? 'installed.json' : 'instalado.json'))) {
+    if (action === 'instalar') return verifyInstallation(proj, s);
+    failWith('Session already installed. Prepare a new draft.');
   }
-  if (!existsSync(recibo) || json(recibo).assinatura !== plano.assinatura) falha('Run conferir and review the current package first.');
-  if (acao === 'pronto') return plano.resumo;
-  if (plano.resumo.remover.length && !flags.includes('--remover')) falha('Review removals and explicitly approve them first.');
-  if (plano.resumo.permissoes?.length && !flags.includes('--permissoes')) {
-    falha('Review exact permissions and approve them separately before installation.');
+  if (action === 'negocio') return stageBusiness(s);
+  const plan = planInstall(proj, s, action === 'conferir');
+  const receipt = safePath(s.dir, modern ? 'prepared.json' : 'preparado.json');
+  if (action === 'conferir') {
+    const parseRecord = { assinatura: plan.assinatura };
+    replaceFile(receipt, readIfPresent(receipt), Buffer.from(JSON.stringify(parseRecord)));
+    return plan.resumo;
   }
-  return instalar(proj, s, plano);
+  if (!existsSync(receipt) || json(receipt).assinatura !== plan.assinatura) failWith('Run '+(modern ? 'check' : 'conferir')+' and review the current package first.');
+  if (action === 'pronto') return plan.resumo;
+  if (plan.resumo.remover.length && !flags.includes('--remover')) failWith('Review removals and explicitly approve them first.');
+  if (plan.resumo.permissoes?.length && !flags.includes('--permissoes')) {
+    failWith('Review exact permissions and approve them separately before installation.');
+  }
+  return install(proj, s, plan);
 }
-try { console.log(JSON.stringify(await main())); }
+// Expose the new vocabulary without translating a path, an entry or a user's text.
+function cliResult(result) {
+  if (!modern) return result;
+  const names = {pacote:'package',pagina:'page',raiz:'root',modo:'mode',acesso:'access',
+    historico:'history',estado:'status',adicionaAoExclude:'exclude',permissoes:'permissions',
+    gravar:'write',remover:'remove',arquivos:'files',agentes:'agents',carregamento:'loading',
+    arquivo:'file',texto:'text'};
+  return Object.fromEntries(Object.entries(result).map(([key,value])=>[names[key] ?? key,value]));
+}
+try { console.log(JSON.stringify(cliResult(await main()))); }
 catch (e) { console.error(e.stderr?.trim() || e.message); process.exitCode = 1; }

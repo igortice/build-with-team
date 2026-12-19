@@ -1,0 +1,46 @@
+<!--
+Localize all labels, substitute escaped draft values, then remove this comment. Show business terms on
+the front, with the summary and two to four focus items. List skill names and network access up front.
+Put the full approved rules, evidence, skills, tools and triggers under details. Repeat the lens card for
+each lens and show the optional acceptance card last with its usage. Mark proposed roles with ? and
+show additions and removals. Include each configured client's model and effort on the cards.
+During guided choices show only the relevant Builder group. Use sel for the current choice, ok for
+finished choices and pend for those still ahead. Show all groups in the final draft.
+-->
+<style>
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.c{border-radius:var(--radius);padding:10px 12px;border:0.5px solid var(--border);background:var(--surface-1);overflow-wrap:anywhere}
+.c .k{font-size:12px;font-weight:500;margin:8px 0 2px}
+.c details{margin-top:8px;font-size:12px;color:var(--text-secondary)}.c summary{cursor:pointer}
+.c h3{margin:0;font-size:14px;font-weight:500}
+.c .m{font-size:12px;color:var(--text-secondary);margin:2px 0 6px}
+.c p{font-size:12px;line-height:1.5;margin:0 0 6px}
+.c ul{margin:0;padding-left:16px;font-size:12px;line-height:1.5;color:var(--text-secondary)}
+.w{--cf:#EEEDFE;--cb:#534AB7;--ct:#3C3489}.r{--cf:#E1F5EE;--cb:#0F6E56;--ct:#085041}.l{--cf:#FBEAF0;--cb:#993556;--ct:#72243E;border-style:dashed}
+[data-mode="dark"] .w{--cf:#3C3489;--cb:#AFA9EC;--ct:#CECBF6}[data-mode="dark"] .r{--cf:#085041;--cb:#5DCAA5;--ct:#9FE1CB}[data-mode="dark"] .l{--cf:#72243E;--cb:#ED93B1;--ct:#F4C0D1}
+@media (prefers-color-scheme:dark){:root:not([data-mode]) .w{--cf:#3C3489;--cb:#AFA9EC;--ct:#CECBF6}:root:not([data-mode]) .r{--cf:#085041;--cb:#5DCAA5;--ct:#9FE1CB}:root:not([data-mode]) .l{--cf:#72243E;--cb:#ED93B1;--ct:#F4C0D1}}
+.w,.r,.l{background:var(--cf);border-color:var(--cb)}:is(.w,.r,.l) :is(h3,p){color:var(--ct)}
+.sel{border:2px solid var(--border-warning);background:var(--bg-warning)}.sel h3,.sel p{color:var(--text-warning)}
+.ok{border-color:var(--border-success);background:var(--bg-success)}.ok h3,.ok p{color:var(--text-success)}
+.tag{display:inline-block;font-size:11px;font-weight:500;padding:1px 8px;margin:4px 0 6px;border-radius:999px;border:0.5px solid var(--border-warning);color:var(--text-warning)}
+.tag.feito{border-color:var(--border-success);color:var(--text-success)}
+.pend{opacity:.55}
+.lbl{font-size:13px;font-weight:500;color:var(--text-secondary);margin:14px 0 8px}
+</style>
+<h2 class="sr-only">Team, responsibilities, validation and limits for {{PROJECT}}</h2>
+<div class="lbl" style="margin-top:4px">Agents</div>
+<div class="g">
+<div class="c w"><h3>Spec-writer</h3><div class="m">{{MODELS_BY_CLIENT}}</div><p>{{SUMMARY}}</p><div class="k">Project focus</div><ul><li>{{FOCUS}}</li></ul><div class="m">Skills: {{SKILL_NAMES}}</div><details><summary>Rules and evidence ({{N}})</summary><ul><li>{{RULE_WITH_EVIDENCE}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c r"><h3>Code reviewer</h3><div class="m">{{MODELS_BY_CLIENT}}</div><p>{{SUMMARY}}</p><div class="k">Project focus</div><ul><li>{{FOCUS}}</li></ul><div class="m">Skills: {{SKILL_NAMES}}</div><details><summary>Rules and evidence ({{N}})</summary><ul><li>{{RULE_WITH_EVIDENCE}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c r"><h3>Test reviewer</h3><div class="m">{{MODELS_BY_CLIENT}}</div><p>{{SUMMARY}}</p><div class="k">Project focus</div><ul><li>{{FOCUS}}</li></ul><div class="m">Skills: {{SKILL_NAMES}}</div><details><summary>Rules and evidence ({{N}})</summary><ul><li>{{RULE_WITH_EVIDENCE}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+<div class="c l"><h3>Lens {{NAME}}</h3><div class="m">{{MODELS_BY_CLIENT}} · when {{TRIGGER}}</div><p>{{SUMMARY}}</p><div class="k">Project focus</div><ul><li>{{FOCUS}}</li></ul><div class="m">Skills: {{SKILL_NAMES}}</div><details><summary>Rules and evidence ({{N}})</summary><ul><li>{{RULE_WITH_EVIDENCE}}</li><li>checks: {{CHECK}}</li><li>skills: {{SKILLS}}</li><li>mcp: {{MCP}}</li><li>when: {{WHEN}}</li></ul></details></div>
+<!-- only with acceptance -->
+<div class="c r"><h3>Acceptance</h3><div class="m">{{MODELS_BY_CLIENT}}</div><p>{{SUMMARY}}</p><div class="k">How to use the app</div><ul><li>{{USAGE}}</li></ul><div class="k">Project focus</div><ul><li>{{FOCUS}}</li></ul><div class="m">Skills: {{SKILL_NAMES}}</div><details><summary>Rules and evidence ({{N}})</summary><ul><li>{{RULE_WITH_EVIDENCE}}</li><li>skills: {{SKILLS}}</li></ul></details></div>
+</div>
+<div class="lbl">Builder, validation and limits</div>
+<div class="g">
+<div class="c ok"><h3>Builder (session)</h3>{{BADGE}}<div class="m">{{BUILDER_MODELS}}{{IF_REQUIRED: " · required"}}</div><p>Implements the approved spec and never approves its own code.</p></div>
+<div class="c ok"><h3>Validation</h3>{{BADGE}}{{IF_FINAL_VALIDATION: <div class="k">each round</div>}}<ul><li>{{COMMAND}}</li></ul>{{IF_FINAL_VALIDATION: <div class="k">once at the end</div><ul><li>{{FINAL_COMMAND}}</li></ul>}}</div>
+<div class="c ok"><h3>Always stop and ask</h3>{{BADGE}}<ul><li>{{ITEM}}</li></ul></div>
+<div class="c ok"><h3>Base and permissions</h3>{{BADGE}}<ul><li>base: {{BASE}}</li><li>allowlist: {{YES_OR_NO}}</li></ul></div>
+</div>

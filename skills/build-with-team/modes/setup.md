@@ -1,8 +1,10 @@
 # Build with team: setup
 
-Sets up in the project, together with the user, the team that `/build-with-team` uses. The setup analyzes the project and proposes the flow. Then the user chooses step by step, and the flow is redrawn at each choice. At the end comes a complete draft, which the user may still adjust, and only then does the setup write. The real agent is the file `.agents/team/<papel>.md`, written from the [roles template](../references/papeis.md) and adapted to this project.
+**Before using file names, labels or commands**, follow the [language and storage contract](../references/format.md). New Setup uses version 2. Treat the original field names and file examples below as version 1. Keep the workflow and apply the version 2 equivalents for a new team.
 
-Before you start, read the [common procedure](../references/comum.md). It says how to ask, show the flow, assemble the final draft, save and show the team.
+Sets up in the project, together with the user, the team that `/build-with-team` uses. The setup analyzes the project and proposes the flow. Then the user chooses step by step, and the flow is redrawn at each choice. At the end comes a complete draft, which the user may still adjust, and only then does the setup write. The real agent is the file `.agents/team/<papel>.md`, written from the [roles template](../references/roles.md) and adapted to this project.
+
+Before you start, read the [common procedure](../references/common.md). It says how to ask, show the flow, assemble the final draft, save and show the team.
 
 **Language:** speak to the user in the language the user writes in, and write what you compose in the files in the team's language, which the setup itself records (see "Language", in the common procedure), from start to finish, even if the project, the tools or the app's texts are in another language.
 
@@ -12,10 +14,10 @@ Before you start, read the [common procedure](../references/comum.md). It says h
 
 Find the team as in "Find the team", in the common procedure.
 
-- **The user asked to see the team** (`ver`, "mostra o time"): in Claude, follow the [show](show.md) mode. In Codex, tell the user to run `$build-with-team show`. With a team in the old format, first say that the update does the migration. With no team, say so and ask whether the team is created now (Create).
+- **The user asked to see the team** (`ver`, "mostra o time"): in Claude, follow the [show](show.md) mode. In Codex, tell the user to run `$build-with-team show`. With a single-file team with rules inside team.md and no role files, first say that the update does the migration. With no team, say so and ask whether the team is created now (Create).
 - **There is no team:** Create.
-- **There is a team in the old format, or the user asked for a change**, in the mode's request or in the conversation (for example, "o revisor-testes deve usar a skill X"): in Claude, follow the [update](update.md) mode, with the request if there is one. In Codex, tell the user to run `$build-with-team update <pedido>`.
-- **There is a team:** in Claude, follow the [show](show.md) mode; in Codex, tell the user to run `$build-with-team show`. If any role has a base with a version lower than the [template](../references/papeis.md)'s, or any adapter has a model, effort or `mcp` different from `team.md`, say so. Also say if any adapter does not carry today's role, or if the base of any role on the current template is not whole, which `montar.mjs <TIME> --conferir` flags (of the adapters, the script checks only the prompt; check the model, the effort and the `mcp` yourself). Then say how to change the team:
+- **There is a single-file team with rules inside team.md and no role files, or the user asked for a change**, in the mode's request or in the conversation (for example, "o revisor-testes deve usar a skill X"): in Claude, follow the [update](update.md) mode, with the request if there is one. In Codex, tell the user to run `$build-with-team update <pedido>`.
+- **There is a team:** in Claude, follow the [show](show.md) mode; in Codex, tell the user to run `$build-with-team show`. If any role has a base with a version lower than the [template](../references/roles.md)'s, or any adapter has a model, effort or `mcp` different from `team.md`, say so. Also say if any adapter does not carry today's role, or if the base of any role on the current template is not whole, which `assemble.mjs <TIME> --conferir` flags (of the adapters, the script checks only the prompt; check the model, the effort and the `mcp` yourself). Then say how to change the team:
   - `/build-with-team update <o que mudar>`, for a change the user already knows;
   - `/build-with-team update` with no request, to bring the team up to date with the templates and remake the adapters after a hand edit;
   - `/build-with-team retro`, for the team to learn from the latest features;
@@ -23,15 +25,15 @@ Find the team as in "Find the team", in the common procedure.
 
 ## The setup page
 
-In Create, the visual does not go to the chat: it goes to a page, opened in the tool's own browser, with the screen split. The page gains one block per step, and the earlier steps stay above, with the user's answer. The page is assembled by [passo.mjs](../scripts/passo.mjs), from a draft that you fill in as you go. In Codex follow [the Codex procedure](../references/codex.md) for the private draft, automatic refresh and verified installation instead of the generic paths and manual reload below.
+In Create, the visual does not go to the chat: it goes to a page, opened in the tool's own browser, with the screen split. The page gains one block per step, and the earlier steps stay above, with the user's answer. The page is assembled by [step.mjs](../scripts/step.mjs), from a draft that you fill in as you go. In Codex follow [the Codex procedure](../references/codex.md) for the private draft, automatic refresh and verified installation instead of the generic paths and manual reload below.
 
 - **Where it lives:** in Codex use the private directory and [live panel](../references/codex.md#open-the-panel-once) for this entire mode. In Claude use `<git-dir>/build-with-team/` (`git rev-parse --absolute-git-dir`), inside the project folder and out of git. In a worktree, the `git-dir` is in the main worktree, outside the session's folder, and the panel would not run the page: the page then lives in `<worktree>/.build-with-team/`, which the script puts in the local exclude. The script chooses by itself; the path appears in the script's output. That folder holds `rascunho.json`, which you write, and `setup.html` and `historico.json`, which the script writes. When the opening belongs to another mode, the script keeps the previous page's history as `historico-setup.json`, and the previous page stays as it was.
-- **The draft:** `team.json` for the team, in the format of [dados.md](../references/dados.md), filled in bit by bit, plus five setup fields:
+- **The draft:** `team.json` for the team, in the format of [data.md](../references/data.md), filled in bit by bit, plus the temporary `consulta` from [Choosing expertise](../references/specialists.md) and five setup fields:
   - `entendi`: `{"stack", "valida", "critico"}`, one line each, from 2a;
   - `fora`: the lenses left out, one sentence each, with the name and the reason, such as `"dados: há só uma migration"`, from 2c;
   - `perguntar_base`: `true` when step 1 did not settle the base;
   - `atalho`: `{"lentes": true|false}` when the user accepted everything as recommended in 2c (see "With the shortcut", in step 3);
-  - `negocio`: `{"produto", "regras", "fora_do_escopo"}`, from 2b, in the format of the [business template](../references/negocio.md).
+  - `negocio`: `{"produto", "regras", "fora_do_escopo"}`, from 2b, in the format of the [business template](../references/business.md).
 
   Before each step, the draft must have what that step shows:
   - in the opening, the `idioma`, when the team is not in Brazilian Portuguese: the page comes out in the draft's language (see "Language", in the common procedure);
@@ -43,7 +45,7 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
 - **At each step:**
   1. update the draft;
   2. save what the user answered to the previous step, as text, in `resposta.txt`, in the same folder as the draft. Never put the answer on the command line: in the shell, a stretch between backticks or a `$(...)` in the answer would be executed. With no answer, as in the opening, do not save the file;
-  3. In Codex use `node "$S/codex.mjs" painel "$D"` for the opening and the private-directory step command for later steps. In Claude run, at the project root, `node <pasta desta skill>/scripts/passo.mjs <passo>`. The script takes the answer to the history and deletes `resposta.txt`;
+  3. In Codex use `node "$S/codex.mjs" painel "$D"` for the opening and the private-directory step command for later steps. In Claude run, at the project root, `node <pasta desta skill>/scripts/step.mjs <passo>`. The script takes the answer to the history and deletes `resposta.txt`;
   4. In Codex have the authorized operator verify the same tab refreshed automatically. In Claude keep the confirmed route. For a local HTTP preview, verify the same tab advanced automatically. For an external file, refresh that tab. Only in the built-in file panel reopen the printed `file://` path. If that fails follow "No browser in Claude" below. Never switch a working preview back to a file.
 
   The steps are:
@@ -55,11 +57,11 @@ In Create, the visual does not go to the chat: it goes to a page, opened in the 
   - `gravado` (6);
   - `ensaio` (7), optional: the scoreboard of the team rehearsal, and again with the decision on the adjustments.
 
-  `refazer` redraws the current step after a fix in the draft, and carries no answer. In Claude, if the script warns that the page went over ~300 KB, the panel may not open the page: follow [Opening a Claude page](../references/comum.md#opening-a-claude-page) and confirm what opened.
+  `refazer` redraws the current step after a fix in the draft, and carries no answer. In Claude, if the script warns that the page went over ~300 KB, the panel may not open the page: follow [Opening a Claude page](../references/common.md#opening-a-claude-page) and confirm what opened.
 - **In the chat:** the question stays on a card. Before the card, a single line says what changed on the page, such as "No painel ao lado: as lentes que você escolheu ficaram no fluxo". The question cites the page by the card's name, such as "É o cartão amarelo Validar, no painel". Do not draw the flow or the cards in the chat.
-- **No browser in Claude:** follow [Opening a Claude page](../references/comum.md#opening-a-claude-page). Confirm the title and step. Reuse the same tab and draft.
+- **No browser in Claude:** follow [Opening a Claude page](../references/common.md#opening-a-claude-page). Confirm the title and step. Reuse the same tab and draft.
 - **Without Node:** show in the chat, as in "Show the flow", in the common procedure.
-- **When saving:** `TIME/negocio.md` comes from the `negocio` field, through the [business template](../references/negocio.md). `TIME/team.json` is the final draft without `entendi`, `fora`, `perguntar_base`, `atalho`, `negocio` and the `proposta` of each agent.
+- **When saving:** `TIME/negocio.md` comes from the `negocio` field, through the [business template](../references/business.md). `TIME/team.json` is the final draft without `consulta`, `entendi`, `fora`, `perguntar_base`, `atalho`, `negocio` and the `proposta` of each agent.
 - **At the end:** the `gravado` step adds, right after Gravado, the item "Ver o time no show". That item's button opens the team's show right there, in a frame on the page. So, with the page, do not open `team.html` with `open`. The rehearsal, if there is one, comes after that item.
 
 ## Create
@@ -80,11 +82,11 @@ Ask on a card:
 
 **With the yes,** save the draft. In Codex run the [live panel](../references/codex.md#open-the-panel-once) immediately and verify the page or continue in chat if blocked. In Claude run `abertura` and open the page (see "The setup page"). At the top, the page says how the setup works and shows the stages. Ask on a card: "Está vendo o painel ao lado, com 'Como funciona' e as 5 etapas?":
 - "Sim, começar (Recomendado)";
-- "Não abriu": in Codex follow the panel recovery procedure. In Claude use [page recovery](../references/comum.md#opening-a-claude-page) once, then continue in chat if needed.
+- "Não abriu": in Codex follow the panel recovery procedure. In Claude use [page recovery](../references/common.md#opening-a-claude-page) once, then continue in chat if needed.
 
 The stages, the same as on the page:
 1. **Ler o projeto** (passo 1): stack, testes e riscos, só lendo.
-2. **Propor o time** (passo 2): o que entendi, o negócio e o desenho do time proposto.
+2. **Propor o time** (passo 2): o que entendi, o negócio, a consulta às referências e o desenho do time proposto.
 3. **Você escolhe** (passo 3): ferramentas, lentes, modelos, builder, validação, o que sempre para e a allowlist, uma por vez, ou tudo como recomendado, e então só o que pede o seu ok continua perguntado.
 4. **Rascunho final** (passos 4 e 5): o time inteiro, para você aprovar ou ajustar.
 5. **Gravar** (passos 6 a 8): só depois do seu "Aprovo", em `.agents/team/` e nos agents, fora do git. Depois, o ensaio do time, opcional.
@@ -97,11 +99,11 @@ Done when: the user said they see the panel and chose "Sim, começar", or chose 
 
 With the page, first run the `ler` step. Check the automatic refresh in Codex or reload in Claude.
 
-Gather each item with the evidence (the path):
+First form your own view of the product, users, failure modes and existing coverage from the project alone. Then gather each item with the evidence (the path):
 - **Project and core roles:** everything that "Input for each role", in the common procedure, asks for.
 - **Validation:** the real commands in the manifests (`package.json`, `pyproject.toml`, `Makefile`), separating the offline ones from the ones that use network or cost.
 - **Base:** `git symbolic-ref --short refs/remotes/origin/HEAD`, without the `origin/`. Confirm with `git rev-parse --verify`. If there is no `origin/HEAD`, leave the base for step 3, recommending the default branch that exists (`main` or `master`).
-- **Lenses:** the signals of each lens in the [catalog](../references/lentes.md), and the project's risks that none of the lenses covers.
+- **Lenses:** identify risks and possible owners, including risks outside the catalog. Confirm the fit after the user's priorities and the business in step 2.
 - **Acceptance agent**, which is optional: the acceptance item of "Input for each role", in the common procedure. Without a way to start the app offline, note that and do not propose the acceptance agent.
 - **The business:** what the product is and for whom, the business rules already written down and what is out of scope, in `README`, in a `PRODUCT.md`, in `docs/`, in the ADRs and in `AGENTS.md`, with the path of each rule. A code rule (such as "dinheiro em centavos") does not count: that rule belongs to `AGENTS.md`.
 - **What already exists:**
@@ -123,12 +125,14 @@ In three parts, each with its own card.
 
 **2a. What I understood.** Show, in up to 3 lines, what you understood of the project: stack, how it validates and what is critical. Ask on a card: "O que não pode quebrar neste projeto, ou o que mais te preocupa quando ele muda?". The card accepts several answers: the options are the critical areas you found (up to 4), with "(Recomendado)" on the ones the exploration showed as most critical, and the user may write another one. Use the answer in the focus and in the rules of the roles.
 
-**2b. The business.** This is what the spec-writer will use to warn when a request strays from the business (see the [business template](../references/negocio.md)). With the page, first run the `negocio` step with what the exploration found, already as the recommended options, and update that step at each answer. Ask on a card, with one question per item:
+**2b. The business.** This is what the spec-writer will use to warn when a request strays from the business (see the [business template](../references/business.md)). With the page, first run the `negocio` step with what the exploration found, already as the recommended options, and update that step at each answer. Ask on a card, with one question per item:
 - "O que é o produto e para quem?": the sentence the exploration put together (Recomendado), with the source, and "Vou escrever";
 - "Quais regras de negócio nunca podem ser quebradas?": several answers, with the rules the docs bring (each one with its path) and the ones the 2a answer suggests. Say that the user may write others, and that "Nenhuma por enquanto" counts, as an option: the retro proposes later. Each question carries up to 3 candidate rules plus that option; the others go in a second question, on the same card;
 - "O que fica fora do escopo do produto?": several answers, with what the docs say, "Nada a declarar" and "Vou escrever".
 
 Only what the user confirmed goes into the `negocio`. A code rule, such as "dinheiro em centavos", is not part of the business: that rule is already in `AGENTS.md` and in the reviewers' rules.
+
+**After 2b, before the drawing**, follow [Choosing expertise](../references/specialists.md). Always assess local areas and consult both public indexes when permitted. With a page, refresh `negocio` for the lookup and its outcome. Include the rationale for any Builder guidance in that outcome. In chat only, give the same short explanation. Keep the two choice paths unchanged.
 
 **2c. The team proposal.** The proposal is the drawing, and only the drawing. Open with the line "Proposta de time: o desenho abaixo." and draw the proposed flow (see "Show the flow", in the common procedure). Right below the drawing, explain the boxes, with the same names as in the drawing. With the page, each explanation goes in the agent's `proposta` field, and the page shows one card per box; in the chat, only the line of what changed stays. Only in the chat, the explanation goes in a list:
 - **Core:** spec-writer, code and tests, each one with the focus it will have in this project, in one sentence that already uses the 2a answer.
@@ -149,12 +153,12 @@ Follow this order:
 1. **Ferramentas:** Claude, Codex or both. Always ask, even if only one is in use, except with the shortcut (below).
 2. **Lentes:** which ones come in, with the `quando` of each one. If a lens benefits from an MCP (for example, n8n's `validate_workflow`), ask which of that MCP's read tools the lens gets. In the same choice, after the lenses, comes the acceptance agent, if it was proposed: follow "Acceptance agent that comes in", in the common procedure, with "Não agora" as an option. If refused, the acceptance agent leaves the draft and may come in later, through the update.
 3. **Model and effort** of each role, of each lens and of the acceptance agent, per tool, as in "Models and efforts", in the common procedure. Offer as the first option "Aceitar todas as recomendações (Recomendado)".
-4. **Builder:** the session's model and effort, per tool, as in "Models and efforts", in the common procedure, and whether they are required (with `exigido: true`, the loop stops and asks for the switch when the session does not match).
+4. **Builder:** carry any proposed `builder.orientacoes` through this choice and the shortcut, dropping refused items. Show the actual wording in the final draft. Choose the session's model and effort, per tool, as in "Models and efforts", in the common procedure, and whether they are required (with `exigido: true`, the loop stops and asks for the switch when the session does not match).
 5. **Validar:** only the offline commands. If the project has none, note `validar: []` in the draft.
    - **Two levels, when the whole suite is slow:** if the exploration found a fast command (the fast steps and only the tests the change touched) and another one with the whole suite, propose the fast one in the `validar`, which runs at every round, and the whole suite in the `validar-final`, which runs at the baseline and at the end, after all the reviewers approve, before the acceptance agent and the summary. With a single command, or with a suite that is already fast, only the `validar` stays, and the `validar-final` leaves the draft.
 6. **Sempre parar:** what the builder asks before touching anything. Suggest the items of `sempre-parar` in the [manifest template](../references/team.md), in the template's own words in a team in Brazilian Portuguese, and translated to the team's language in another (credentials, migrations, a new dependency, CI/deploy and deleting, skipping or weakening a test, a lint or the validar command, or the validar-final one, without the spec asking for it), plus whatever sensitive thing the exploration found.
 7. **Base:** only if step 1 did not settle the base.
-8. **Allowlist** (optional, only in Claude): review the exact additions with their effects and ask separately per [the permission procedure](../references/adaptadores.md#optional-allowlist-claudesettingslocaljson). Omit unsupported entries and use normal client prompts.
+8. **Allowlist** (optional, only in Claude): review the exact additions with their effects and ask separately per [the permission procedure](../references/adapters.md#optional-allowlist-claudesettingslocaljson). Omit unsupported entries and use normal client prompts.
 
 A choice that does not happen (such as the base already settled) does not count in the "escolha N de M".
 
@@ -166,11 +170,11 @@ Done when: all the choices were made and the drawing shows the last one.
 
 ### 4. Write the roles, still without saving
 
-For each core role, each lens and the acceptance agent, if it came in, assemble the content of `.agents/team/<papel>.md` in the format of the [template](../references/papeis.md). A lens's role is called `lente-<nome>`; the acceptance agent's, `aceite`, and the acceptance agent's role carries the Como usar section agreed in step 3.
+For each core role, each lens and the acceptance agent, if it came in, assemble the content of `.agents/team/<papel>.md` in the format of the [template](../references/roles.md). A lens's role is called `lente-<nome>`; the acceptance agent's, `aceite`, and the acceptance agent's role carries the Como usar section agreed in step 3.
 - **Base:** copied from the template, with the Limites and Responda sections whole.
 - **Em poucas palavras:** what the agent does, in one sentence, and 2 to 4 items of what the agent looks after, in business words, as in the caption of the step 2 drawing.
 - **Foco deste projeto:** the sentence agreed in step 2.
-- **Regras deste projeto:** up to 5 rules, taken from the facts of step 1 and from the 2a answer (what cannot break), each one with evidence and without repeating the role's base (see the [template](../references/papeis.md)). The business rules stay only in `negocio.md`: do not copy them to the roles. Point to the section of `AGENTS.md`, without copying that section.
+- **Regras deste projeto:** up to 5 rules, taken from the facts of step 1 and from the 2a answer (what cannot break), each one with evidence and without repeating the role's base (see the [template](../references/roles.md)). The business rules stay only in `negocio.md`: do not copy them to the roles. Point to the section of `AGENTS.md`, without copying that section.
 - **Skills:** the project's or the user's skills that the role must use, with when to use each one and the real path to its `SKILL.md`, as in "New skill in a role", in the common procedure.
 
 Done when: each role has a focus and at least 2 rules with evidence (for the acceptance agent, at least 1, and the Como usar filled in). "Nenhuma" only counts when the project has no input for the role, and the role says what was searched for.

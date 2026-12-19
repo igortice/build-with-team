@@ -7,7 +7,8 @@ Build with Team recommends specialized agents for your project in **Claude Code*
 <p align="center">
   <strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a> ·
   <a href="#quick-start">Quick start</a> · <a href="#meet-your-team">Meet your team</a> ·
-  <a href="#a-team-that-improves">Retro</a> · <a href="#follow-your-team-in-the-browser">Browser tour</a> · <a href="HOW-IT-WORKS.md">Guide</a> · <a href="LICENSE">MIT</a>
+  <a href="#a-team-that-improves">Retro</a> · <a href="#follow-your-team-in-the-browser">Browser tour</a> ·
+  <a href="HOW-IT-WORKS.md">Guide</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="LICENSE">MIT</a>
 </p>
 
 <p align="center"><a href="https://www.skills.sh/igortice/build-with-team/build-with-team"><img src="https://skills.sh/b/igortice/build-with-team" alt="Build with Team on skills.sh"></a></p>
@@ -18,12 +19,12 @@ Follow a simulated feature from spec approval through parallel reviews to a verd
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="assets/en/flow-mobile.svg">
-  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-fluxo-en.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/show-flow-en.png">
   <source media="(max-width: 640px)" srcset="assets/en/feature-mobile.gif">
-  <img src="assets/simulacao-en.gif" width="100%" alt="The spec goes to you for approval. The builder implements it, reviewers work in parallel and the team reports each result.">
+  <img src="assets/simulation-en.gif" width="100%" alt="The spec goes to you for approval. The builder implements it, reviewers work in parallel and the team reports each result.">
 </picture>
 
-[Original GIF with optional acceptance](assets/simulacao-en.gif) · [Still image](assets/show-fluxo-en.png) · [See what changed after a real retrospective](#a-team-that-improves)
+[Original GIF with optional acceptance](assets/simulation-en.gif) · [Current workflow for a sample store](assets/show-flow-en.png) · [See what changed after a real retrospective](#a-team-that-improves)
 
 ## Quick start
 
@@ -74,20 +75,20 @@ The project keeps approved rules in `.agents/team/`. Retro can also recommend re
 
 You choose which proposals to keep and approve the final draft. A declined suggestion needs new evidence to come back.
 
-[Read the illustrated proposal](assets/en/proposal.png) · [Watch the focus change](assets/en/retro.gif) · [How Retro selects proposals](HOW-IT-WORKS.md#retrospectives)
+[Read the illustrated proposal](assets/en/proposal.png) · [See the test proposed for Mercado Aurora](assets/retro-en.png) · [Watch the focus change](assets/en/retro.gif) · [How Retro selects proposals](HOW-IT-WORKS.md#retrospectives)
 
 ## Meet your team
 
-**Start with a recommendation.** With your permission, Setup reads the project and explains which risks it found. Three agents cover the basics. A spec writer defines what to build. Two independent reviewers check the code and the tests in parallel. Your current session implements the feature.
+**Start with a recommendation.** With your permission, Setup reads the project, confirms your priorities and explains which risks it found. Three agents cover the basics. A spec writer defines what to build. Two independent reviewers check the code and the tests in parallel. Your current session implements the feature.
 
 > **Example recommendation**<br>
 > The front desk operates the queue by keyboard. Add a UX reviewer for changes to the queue and keyboard navigation. This change only affects how tickets appear, so I'd skip a separate data reviewer for now.
 
-Take the recommended setup, go through the choices individually or describe a different team. You can change the roles, models and checks before saving. With `update`, you can revisit those decisions as the project grows.
+Take the recommended setup, go through the choices individually or describe a different team. You can change the roles, models and checks before saving. As the project grows, send `update` with no arguments to reassess coverage gaps, or request a specific change.
 
 ### Add your own specialists
 
-The [starter catalog](skills/build-with-team/references/lentes.md) covers UX, security, data, concurrency, AI prompts and n8n. If a risk falls outside it, the team can suggest a new specialist. You decide when that reviewer joins and what counts as a problem.
+Setup and Update check [knowledge areas](skills/build-with-team/references/knowledge-areas.md) alongside the [starter catalog](skills/build-with-team/references/lenses.md) (UX, security, data, concurrency, AI prompts and n8n). When access is allowed, they also compare VoltAgent’s public catalogs for [Claude Code](https://github.com/VoltAgent/awesome-claude-code-subagents) and [Codex](https://github.com/VoltAgent/awesome-codex-subagents). You see the lookup and the check each proposal would add. Keeping your team unchanged is always a valid outcome. [When lookups run and what leaves the project](HOW-IT-WORKS.md#specialist-references).
 
 **Imagine a checkout that passes its tests.** The approved prototype keeps the Confirm button visible while the customer types. In a screenshot at 390 px, the keyboard covers it. A custom visual reviewer with both references can request a fix before the feature ships.
 
@@ -96,7 +97,7 @@ The [starter catalog](skills/build-with-team/references/lentes.md) covers UX, se
 
 A payments specialist might flag a duplicate charge on a retried event. A scheduling specialist might catch a deadline that includes a holiday. You can describe these rules in your own words.
 
-[Set up a custom reviewer](HOW-IT-WORKS.md#custom-specialists) · [See the proposed team](assets/en/setup.gif)
+[Set up a custom reviewer](HOW-IT-WORKS.md#custom-specialists) · [Open the Mercado Aurora setup draft](assets/setup-en.png) · [See the proposed team](assets/en/setup.gif)
 
 ## Follow your team in the browser
 
@@ -115,7 +116,7 @@ When you choose the visual walkthrough, the skill opens a panel in your client o
 | [Update](HOW-IT-WORKS.md#update) | Compare the current team with a draft that adds a visual specialist. |
 | [Retro](HOW-IT-WORKS.md#retro) | See the evidence, what accepting or declining means and which rule will change. |
 
-[Full setup draft](assets/setup-en.png) · [Team map](assets/show-fluxo-en.png) · [Inside a reviewer](assets/show-agent-en.png) · [Sample retrospective](assets/retro-en.png)
+[Full setup draft](assets/setup-en.png) · [Team map](assets/show-flow-en.png) · [Inside a reviewer](assets/show-agent-en.png) · [Sample retrospective](assets/retro-en.png)
 
 ## How it works
 
@@ -148,6 +149,10 @@ We exercised all five modes locally in two disposable projects. These English pa
 
 In the Fila Clara run, the Codex CLI offered text choices. An authorized operator checked the app in the Codex Desktop browser. We recorded that evidence separately from the agent's own checks.
 
+## Languages
+
+Setup uses the language of your conversation. New teams keep English file names and localize their roles, instructions and reports for English or Brazilian Portuguese. Existing teams retain their original format without migration. See [language selection](HOW-IT-WORKS.md#languages).
+
 ## Commands
 
 Send these in chat. The feature can also be a path to an existing spec.
@@ -156,15 +161,16 @@ Send these in chat. The feature can also be a path to an existing spec.
 | --- | --- | --- |
 | [Create](skills/build-with-team/modes/setup.md) | `/build-with-team setup` | `$build-with-team setup` |
 | [Inspect](skills/build-with-team/modes/show.md) | `/build-with-team show` | `$build-with-team show` |
-| [Adjust](skills/build-with-team/modes/update.md) | `/build-with-team update add a UX reviewer` | `$build-with-team update add a UX reviewer` |
+| [Reassess the team](skills/build-with-team/modes/update.md) | `/build-with-team update` | `$build-with-team update` |
+| [Request a change](skills/build-with-team/modes/update.md) | `/build-with-team update add a UX reviewer` | `$build-with-team update add a UX reviewer` |
 | [Develop](skills/build-with-team/modes/build.md) | `/build-with-team build add a filter` | `$build-with-team build add a filter` |
 | [Reflect](skills/build-with-team/modes/retro.md) | `/build-with-team retro` | `$build-with-team retro` |
 
 ## Safety and privacy
 
 - Inspect the proposed commands and permissions. Agents may inherit session access. Keep the temporary [Codex panel](skills/build-with-team/references/codex.md) URL private.
-- Use a local app, test data and explicitly approved actions for [acceptance](skills/build-with-team/references/comum.md#acceptance-safety). A screen check stays pending until someone verifies it.
-- On December 13, 2026, [Snyk](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged test credentials, third-party content and local configuration changes. The report did not identify a commit. Review the [access safeguards](skills/build-with-team/references/acesso.md), [agent instructions](skills/build-with-team/SKILL.md#common-rules) and [files the skill writes](HOW-IT-WORKS.md#project-files). [Reassessment request](https://github.com/vercel-labs/skills/issues/3061)
+- Use a local app, test data and explicitly approved actions for [acceptance](skills/build-with-team/references/common.md#acceptance-safety). A screen check stays pending until someone verifies it.
+- On December 13, 2026, [Snyk](https://www.skills.sh/igortice/build-with-team/build-with-team/security/snyk) flagged test credentials, third-party content and local configuration changes. The report did not identify a commit. Review the [access safeguards](skills/build-with-team/references/access.md), [agent instructions](skills/build-with-team/SKILL.md#common-rules) and [files the skill writes](HOW-IT-WORKS.md#project-files). [Reassessment request](https://github.com/vercel-labs/skills/issues/3061)
 
 ## FAQ
 
@@ -184,4 +190,4 @@ I drew on [Matt Pocock’s Retro](https://github.com/mattpocock/skills/blob/main
 
 [Run the local checks](HOW-IT-WORKS.md#testing) or [report an issue](https://github.com/igortice/build-with-team/issues). Include the client, mode and a minimal example with private details removed.
 
-[MIT license](LICENSE) · [Third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](skills/build-with-team/references/vendor/THIRD_PARTY_NOTICES.md)
