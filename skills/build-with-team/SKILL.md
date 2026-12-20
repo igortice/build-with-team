@@ -5,7 +5,7 @@ argument-hint: "setup | show | update [what to change] | retro | <feature or pat
 license: MIT
 compatibility: Requires a Git repository and Node.js 22.20+
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   repository: https://github.com/igortice/build-with-team
 ---
 

@@ -58,7 +58,7 @@ developer_instructions = '''
   - So, in Codex, the reviewer can save files and use any of the builder's MCPs. The barrier is the role, which forbids that, and the loop's snapshot, which catches what changed.
   - `sandbox_mode` stays in the file, `read-only` in the reviewers and `workspace-write` in revisor-testes (running tests writes caches) and in the acceptance agent (starting the app writes caches and logs), so that the field takes effect again if Codex applies the field again. Never promise the user that the Codex reviewer only reads.
 - **The loop calls the agent without the agent inheriting the conversation** and waits for all of them with `wait_agent` (see "Call a role", in the [build mode](../modes/build.md)). Without `agents.max_concurrent_threads_per_session` in the config, 3 agents fit at the same time, and a 4th request fails instead of waiting: the loop calls the others as the first ones finish.
-- **Trusted project:** Codex loads `.codex/agents/` only from a project marked as trusted. In a project the person did not mark, no `team_*` agent appears.
+- **Trusted project:** Codex loads `.codex/agents/` only from a project marked as trusted. For a missing role, follow [Call a role](../modes/build.md#call-a-role).
 
 ## Keep out of git
 

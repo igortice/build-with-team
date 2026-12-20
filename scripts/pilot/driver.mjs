@@ -72,6 +72,7 @@ const falhou = (turno, id, motivo) => { if (id) registrar({ turno, ferramenta: '
 // Não dá para capturar o resultado do agent que ainda rodava quando o turno estourou o tempo: a notificação não chega.
 const AGENTS = new Set(['Agent', 'Task'])
 const agents = new Map() // tool_use_id da chamada -> subagent_type
+const comandosDeAgent = new Set()
 const tarefas = new Map() // task_id -> subagent_type, para o agent retomado por mensagem
 const entregues = new Set()
 function resultadoDeAgent(turno, id, agente, texto) {
@@ -91,12 +92,18 @@ function lerClaude(linha, turno, fins) {
     if (b.type !== 'tool_use') continue
     const agente = AGENTS.has(b.name) ? b.input?.subagent_type ?? null : null
     if (AGENTS.has(b.name)) agents.set(b.id, agente)
+    if (e.parent_tool_use_id && b.id && comandoDe(b.input) != null) comandosDeAgent.add(b.id)
     // pai: a chamada de agent de onde esta saiu (o parent_tool_use_id); sem ele, foi a própria sessão, o laço
     registrar({ turno, id: b.id, ferramenta: b.name, agente, entrada: comandoDe(b.input) ?? corta(JSON.stringify(b.input), 2000), pai: e.parent_tool_use_id ?? null })
   }
   if (e.type === 'user' && Array.isArray(e.message?.content)) for (const b of e.message.content) {
     if (b.type !== 'tool_result') continue
+    const comando = comandosDeAgent.delete(b.tool_use_id)
     if (b.is_error) falhou(turno, b.tool_use_id, textoDe(b.content))
+    else if (comando && !e.tool_use_result?.isAsync && !e.tool_use_result?.backgroundTaskId
+      && !e.tool_use_result?.interrupted && e.tool_use_result?.status !== 'failed') {
+      registrar({ turno, ferramenta: 'concluiu', id: b.tool_use_id })
+    }
     if (!agents.has(b.tool_use_id) || e.tool_use_result?.isAsync) continue
     resultadoDeAgent(turno, b.tool_use_id, agents.get(b.tool_use_id), e.tool_use_result?.handbackReport?.text ?? textoDe(b.content))
   }

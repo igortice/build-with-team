@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-20
+
+This patch preserves the five modes and both team formats. Existing teams can keep their current files and settings.
+
+### Fixed
+
+- **Retro history in Codex.** Correcting an entry now updates every identical copy, including repeated entries in the same file. Copies with LF and CRLF line endings count as one entry and keep their original line endings. Conflicting versions still require user review.
+- **Recovery after an interrupted correction.** If another edit prevents one history file from being restored, Codex preserves that edit, restores the other files where possible and reports which file needs attention.
+- **Pilot verification.** The acceptance check now requires a successful result for the exact command issued by the designated agent. Reviewer checks reject contradictory pass reports and keep notes separate from confirmed findings.
+
+### Changed
+
+- Clarified how to check for missing Codex agents and when to offer a one-session adapter with explicit approval.
+- Expanded regression tests for spec approval, acceptance commands, reviewer findings, Update customizations, history, installation rollback and Build snapshots.
+
 ## [1.0.0] - 2026-12-18
 
 First tagged public release of the unified `build-with-team` skill for **Claude Code** and **OpenAI Codex**.
@@ -52,5 +67,6 @@ First tagged public release of the unified `build-with-team` skill for **Claude 
 - **2026-12-11 (`f1b1a4d`–`62d6aa4`):** Consolidated the original five separate skills into one skill (`build-with-team`) with five modes (`setup`, `show`, `update`, `build`, `retro`) and required immediate reporting of any security warning during Build.
 - **2026-12-03 (`8bb6ace`, `3f93c2f`):** Initial public release of Build with Team (five-skill layout).
 
-[Unreleased]: https://github.com/igortice/build-with-team/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/igortice/build-with-team/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/igortice/build-with-team/releases/tag/v1.0.1
 [1.0.0]: https://github.com/igortice/build-with-team/releases/tag/v1.0.0

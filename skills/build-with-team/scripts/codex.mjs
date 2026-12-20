@@ -115,22 +115,31 @@ function checkTeam(projectRoot, generate = false, requireTemplate = true) {
 }
 
 const title = item => item.split(/\r?\n/,1)[0].trim();
+const normalizeEntry = item => item.replaceAll('\r\n','\n');
 const timestampOf = item => item.match(/^## (?:Retro )?(\d{4}-\d\d-\d\d \d\d:\d\d)/)?.[1] ?? '';
-function readHistory(projectRoot) {
+function loadHistory(projectRoot) {
   const primary = safePath(projectRoot, HIST), local = safePath(projectRoot, LOCAL);
-  const primaryText = readIfPresent(primary)?.toString('utf8') ?? '';
-  const alternative = readIfPresent(local)?.toString('utf8') ?? '';
-  const records = new Map();
-  for (const bodyText of [primaryText, alternative]) {
+  const records = new Map(), sources = [];
+  for (const path of [primary, local]) {
+    const priorBytes = readIfPresent(path);
+    if (!priorBytes) continue;
+    const bodyText = priorBytes.toString('utf8');
     assertNoSecrets(bodyText);
-    for (const item of bodyText.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m)) {
+    const parts = bodyText.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m);
+    sources.push({path, priorBytes, parts});
+    for (const item of parts) {
       const isText = item.trim(), key = title(isText);
-      if (isText && records.has(key) && records.get(key) !== isText)
+      if (isText && records.has(key) && normalizeEntry(records.get(key)) !== normalizeEntry(isText))
         failWith('History conflict: '+primary+' / '+local);
       if (isText && !records.has(key)) records.set(key, isText);
     }
   }
-  return { arquivos: [primary, local].filter(existsSync), texto: [...records.values()].sort((a,b) => timestampOf(a).localeCompare(timestampOf(b))).join('\n\n') };
+  return { records, sources };
+}
+
+function readHistory(projectRoot) {
+  const { records, sources } = loadHistory(projectRoot);
+  return { arquivos: sources.map(s => s.path), texto: [...records.values()].sort((a,b) => timestampOf(a).localeCompare(timestampOf(b))).join('\n\n') };
 }
 
 function storeNew(path, dataObject) {
@@ -468,25 +477,34 @@ function recordEntry(projectRoot, inputFile, correctEntry) {
   if (!existsSync(safePath(projectRoot, TEAM_PATH + '/team.md'))) failWith('No team. Use setup.');
   const item = readText(inputFile).trim();
   validateStructure(item);
-  const splitEntries = isText => isText.split(/(?=^## (?:Retro )?\d{4}-\d\d-\d\d )/m);
-  const currentValue = readHistory(projectRoot);
-  const edits = [];
-  for (const path of currentValue.arquivos) {
-    const priorBytes = readIfPresent(path);
-    const parts = splitEntries(priorBytes.toString('utf8'));
-    const index = parts.findIndex(x => title(x) === title(item));
-    if (index < 0) continue;
-    if (parts[index].trim() === item) return { estado: 'unchanged', arquivos: currentValue.arquivos };
+  const key = title(item);
+  const { records, sources } = loadHistory(projectRoot);
+  if (records.has(key)) {
+    const replacement = normalizeEntry(item);
+    if (normalizeEntry(records.get(key)) === replacement) return { estado: 'unchanged', arquivos: sources.map(s => s.path) };
     if (!correctEntry) failWith('Entry exists. Review it before using '+(modern ? '--correct.' : '--corrigir.'));
-    parts[index] = item + (index === parts.length - 1 ? '\n' : '\n\n');
-    edits.push({path,antes: priorBytes,after:Buffer.from(parts.join(''))});
-  }
-  if (edits.length) {
+    // Reuse the bytes checked for conflicts. Replace every copy, keeping separators intact.
+    const edits = [];
+    for (const {path, priorBytes, parts} of sources) {
+      let changed = false;
+      for (const [index, part] of parts.entries()) {
+        if (title(part.trim()) !== key) continue;
+        const text = part.includes('\r\n') ? replacement.replaceAll('\n','\r\n') : replacement;
+        parts[index] = part.replace(part.trim(), () => text);
+        changed = true;
+      }
+      if (changed) edits.push({path, antes:priorBytes, after:Buffer.from(parts.join(''))});
+    }
     const done = [];
     try {
       for (const edit of edits) replaceFile(edit.path,edit.antes,edit.after,() => done.push(edit));
     } catch (error) {
-      for (const edit of done.reverse()) replaceFile(edit.path,edit.after,edit.antes);
+      const pending = [];
+      for (const edit of done.reverse()) {
+        try { replaceFile(edit.path,edit.after,edit.antes); }
+        catch (rollbackError) { pending.push(edit.path + ' (' + rollbackError.message + ')'); }
+      }
+      if (pending.length) failWith(error.message + '\nCheck history rollback: ' + pending.join(', '));
       throw error;
     }
     return { estado:'corrected',path:edits[0].path };

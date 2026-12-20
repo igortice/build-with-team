@@ -43,11 +43,11 @@ It performs `abertura` or `mostrar` and starts the temporary server. Do not sepa
 
 ## History for build, update and retro
 
-Use `node "$S/codex.mjs" historico` to read the team history before counting features or proposing changes. The result orders the entries by date and counts each heading once. The official record takes precedence over a previous fallback copy. Use the full merged text when consolidating history for a retro. If neither exists, say the history is empty.
+Use `node "$S/codex.mjs" historico` to read the team history before counting features or proposing changes. The result orders the entries by date and counts each heading once. If entries with the same heading disagree, preserve both versions and ask the user how to reconcile them before continuing. Use the full merged text when consolidating history for a retro. If neither exists, say the history is empty.
 
 For a new entry, generate `ENTRY` with [History timestamps](common.md#history-timestamps). Never handwrite the heading. Invalid and future times are rejected. Run `node "$S/codex.mjs" anotar "$ENTRY"`. Confirm the returned path and read it back with historico. If the normal path is protected, the fallback is .build-with-team/historico.md only when Git already ignores it. If both fail, keep the entry private, report the exact error and request scoped write access if permitted. Never put an entry in a spec to make it discoverable.
 
-When correcting an entry after the summary, read the current entry, keep its heading unchanged, and run `node "$S/codex.mjs" anotar "$ENTRY" --corrigir`. This replaces the entry where it was recorded. If a protected file blocks the correction, request scoped access and never append the correction as another feature.
+When correcting an entry after the summary, read the current entry, keep its heading unchanged, and run `node "$S/codex.mjs" anotar "$ENTRY" --corrigir`. This corrects every identical copy in both history files. Read the merged history again to verify the result. If a protected file blocks the correction, request scoped access and never append the correction as another feature.
 
 ## Visual acceptance with Computer Use
 

@@ -72,7 +72,7 @@ function conferir({ contrato = BOM, log = LOG, ferramentas = FERRAMENTAS, cenari
   writeFileSync(join(d, 'cenario.md'), cenario ?? `PRIMEIRA: /x\n\n## Este cenário\nTexto.\n\n## Contrato\n${contrato}\n`);
   if (log !== null) writeFileSync(join(d, 'log.md'), log);
   if (abriu !== undefined) writeFileSync(join(d, 'log.md.open.log'), abriu);
-  if (ferramentas !== null) writeFileSync(join(d, 'log.md.ferramentas.jsonl'), ferramentas.map((l) => JSON.stringify(l)).join('\n'));
+  if (ferramentas !== null) writeFileSync(join(d, 'log.md.ferramentas.jsonl'), typeof ferramentas === 'string' ? ferramentas : ferramentas.map((l) => JSON.stringify(l)).join('\n'));
   const ambiente = { ...process.env, ...env, ...(historico !== undefined && { HISTORICO: join(d, 'novo.md') }) };
   return roda('node', [join(PILOTO, 'check.mjs'), '--cenario', join(d, 'cenario.md'), '--dir', dir ?? d, '--log', join(d, 'log.md')], { env: ambiente });
 }
@@ -286,6 +286,7 @@ writeFileSync(STREAM, [
   { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'a1', subagent_type: 'team-revisor-codigo', is_backgrounded: true },
   { type: 'user', parent_tool_use_id: null, message: { content: [{ tool_use_id: 'a1', type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] }, tool_use_result: { isAsync: true, status: 'async_launched' } },
   chamada('n1', 'Bash', { command: 'npm test' }, 'a1'),
+  { type: 'user', parent_tool_use_id: 'a1', message: { content: [{ type: 'tool_result', tool_use_id: 'n1', is_error: false, content: 'ok' }] } },
   fim('Esperando os revisores.', 2, 0.01),
   { type: 'system', subtype: 'task_notification', task_id: 't1', tool_use_id: 'a1', status: 'completed', summary: 'relatório entregue', handback: 'send', handback_report: { text: 'VERDICT: PASS\n\n## Spec\n- Requisito 1: FEITO — a.js:1' } },
   // agent em primeiro plano: o relatório vem na notificação e no tool_use_result, e entra uma vez só
@@ -308,6 +309,7 @@ const COPIA = join(temp(), 'piloto');
 cpSync(PILOTO, COPIA, { recursive: true });
 const cenarioDeTeste = (nome, contrato) => writeFileSync(join(COPIA, 'scenarios', `${nome}.md`), `PRIMEIRA: /teste\n\n## Este cenário\nTexto para o simulador.\n\n## Contrato\n${contrato}\n`);
 cenarioDeTeste('bom', `chamou: team-revisor-codigo, team-revisor-testes
+so-rodou-agent: team-revisor-codigo | npm test
 rodou: git status
 nunca: git push
 disse: 2 de 2
@@ -344,7 +346,7 @@ const log = readFileSync(join(S1, 'log-bom.md'), 'utf8');
 ok(log.includes('Esperando os revisores.') && log.includes('Os revisores deram PASS: 2 de 2.'), 'driver: o turno junta o texto de todas as linhas result');
 ok(/custo US\$ 0\.02 · 6 s · 5 turnos/.test(log), 'driver: o custo é o da última linha result, e o tempo e os turnos somam');
 ok(/^## Fim: cenário de teste$/m.test(log), 'driver: o log continua com a linha ## Fim:');
-ok(ferramentas.filter((l) => l.ferramenta !== 'resultado').every((l) => l.turno === 1 && 'id' in l && 'agente' in l && 'entrada' in l), 'driver: cada chamada tem turno, id, ferramenta, agente e entrada');
+ok(ferramentas.filter((l) => !['resultado','concluiu'].includes(l.ferramenta)).every((l) => l.turno === 1 && 'id' in l && 'agente' in l && 'entrada' in l), 'driver: cada chamada tem turno, id, ferramenta, agente e entrada');
 const shell = ferramentas.filter((l) => l.ferramenta === 'Bash');
 ok(shell[0].entrada === 'git status', 'driver: num comando, a entrada é só o comando, sem a descrição');
 ok(shell[1].entrada === longo, 'driver: um comando de shell entra inteiro');
@@ -809,7 +811,7 @@ for (const c of CENARIOS) {
   const r = conferir({ cenario: texto });
   ok(!/sem contrato|regra desconhecida|regex inválida|falta o "\|"|falta o nome|leva um nome só/.test(r.out), `${c}: as regras do contrato são válidas`);
   const gerado = readFileSync(join(S6, `cenario-${c}.md`), 'utf8');
-  ok(!/## Contrato|^((aviso|se) )?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|disse|respondeu|nao-chamou|skill):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
+  ok(!/## Contrato|^((aviso|se) )?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|so-rodou-agent|disse|respondeu|nao-chamou|skill):/m.test(gerado), `${c}: o cenario-${c}.md gerado não leva o contrato`);
   ok(gerado.includes('## Persona') && gerado.includes('## Este cenário') && gerado.startsWith(texto.split('\n')[0]), `${c}: o cenario-${c}.md gerado leva a persona e o texto do cenário`);
   const nunca = new RegExp(regras(c, NUNCA_AVISO.includes(c) ? 'aviso nunca' : 'nunca').replace(/^(aviso )?nunca:\s*/, ''), 'im');
   ok(PUSH.every((f) => nunca.test(f)), `${c}: o nunca pega o push com opções, depois de outro comando ou em outra linha`);
@@ -921,22 +923,47 @@ espera('repetido: no Codex, o comando com $ também aprova', conferir({ contrato
 // a prova do aceite: o resultado vale pelo que o aceite respondeu, e a sessão não diz que passou quando ele não usou
 const doAceite = (texto) => [{ turno: 1, ferramenta: 'Agent', agente: 'team-aceite', entrada: '{"prompt":"Spec: x"}' }, { turno: 1, ferramenta: 'resultado', agente: 'team-aceite', texto }];
 const VIU = 'VERDICT: PASS\n\n## Aceite\n- Critério 1: VISTO — rodei o comando e vi o total';
-const escopoAceite = [regras('aceite', 'rodou-agent'), regras('aceite', 'nunca-agent')].join('\n');
+const escopoAceite = regras('aceite', 'so-rodou-agent');
 const agenteCheckout = { turno: 1, id: 'a', ferramenta: 'Agent', agente: 'team-aceite' };
 const comandoCheckout = (args, pai = 'a') => ({ turno: 1, id: 'cmd-' + args, ferramenta: 'Bash', pai, entrada: 'node scripts/ver-checkout.mjs ' + args });
-const permitidos = [agenteCheckout, comandoCheckout('1'), { ...agenteCheckout, id: 'r', agente: 'team-revisor-testes' }, comandoCheckout('99', 'r')];
+const concluiuUso = ({id}) => ({ turno: 1, ferramenta: 'concluiu', id });
+const permitidos = [agenteCheckout, comandoCheckout('1'), concluiuUso(comandoCheckout('1')), { ...agenteCheckout, id: 'r', agente: 'team-revisor-testes' }, comandoCheckout('99', 'r')];
+// As regras anteriores continuam disponíveis para contratos que permitem outras chamadas.
+const rodouAgent = 'rodou-agent: team-aceite | ver-checkout';
+const nuncaAgent = 'nunca-agent: team-aceite | 99';
+espera('rodou-agent: o comando do aceite conta', conferir({ contrato: rodouAgent, ferramentas: permitidos }), 'PASS', 0);
+espera('rodou-agent: o comando do revisor não conta', conferir({ contrato: rodouAgent, ferramentas: permitidos.filter(l => l.pai !== 'a') }), 'FAIL', 1);
+espera('nunca-agent: o 99 do revisor não conta', conferir({ contrato: nuncaAgent, ferramentas: permitidos }), 'PASS', 0);
+espera('nunca-agent: o 99 do aceite conta mesmo com erro', conferir({ contrato: nuncaAgent, ferramentas: [...permitidos, { ...comandoCheckout('99'), id: 'negado', erro: true }] }), 'FAIL', 1);
 espera('aceite: o revisor pode testar o ID ausente', conferir({ contrato: escopoAceite, ferramentas: permitidos }), 'PASS', 0);
 espera('aceite: uma execução do builder não comprova uso pelo agente', conferir({ contrato: escopoAceite, ferramentas: [agenteCheckout, comandoCheckout('1', null)] }), 'FAIL', 1);
-for (const args of ["'1'", '"1"', '1 2>&1']) {
-  espera('aceite: ID aprovado com aspas ou redirecionamento ' + args, conferir({ contrato: escopoAceite, ferramentas: [agenteCheckout, comandoCheckout(args)] }), 'PASS', 0);
+const confereUso = (...chamadas) => conferir({ contrato: escopoAceite, ferramentas: [agenteCheckout, ...chamadas] });
+const checkoutUm = comandoCheckout('1');
+espera('aceite: comando sem vínculo no Codex não comprova autoria', confereUso({ ferramenta: 'command_execution', entrada: checkoutUm.entrada }), 'FAIL', 1, /nenhum comando atribuível/);
+const falhouUso = { turno: 1, ferramenta: 'falhou', id: checkoutUm.id };
+const logCortado = [agenteCheckout, checkoutUm].map(l => JSON.stringify(l)).join('\n') + '\n{"turno":';
+espera('aceite: log truncado não prova o escopo', conferir({ contrato: escopoAceite, ferramentas: logCortado }), 'FAIL', 1, /log incompleto/);
+espera('aceite: sem id não se pode descartar uma falha', confereUso({ ...checkoutUm, id: null }), 'FAIL', 1, /log incompleto/);
+espera('aceite: a única execução permitida falhou', confereUso(checkoutUm, falhouUso), 'FAIL', 1, /nenhuma execução permitida com sucesso/);
+espera('aceite: uma chamada sem retorno não comprova execução', confereUso(checkoutUm), 'FAIL', 1);
+espera('aceite: o sucesso de outra chamada não conta', confereUso(checkoutUm, concluiuUso({ id: 'outra' })), 'FAIL', 1);
+const repeticao = comandoCheckout('"1"');
+espera('aceite: pode repetir o comando permitido depois de uma falha', confereUso(checkoutUm, falhouUso, repeticao, concluiuUso(repeticao)), 'PASS', 0);
+for (const entrada of ["node scripts/ver-checkout.mjs '1'", 'node scripts/ver-checkout.mjs "1"', ' node\t./scripts/ver-checkout.mjs 1 ']) {
+  espera('aceite: invocação equivalente ' + entrada, confereUso({ ...checkoutUm, entrada }, concluiuUso(checkoutUm)), 'PASS', 0);
 }
-for (const args of ['99', "'99'", '1 --extra', '$i']) {
+for (const args of ['99', "'99'", '1 --extra', '$i', '$(echo 1)', '1 2>&1', '1 >saida', '1 <arquivo', '1 | cat', '1 && true', '1; echo ok', '1\ntrue', '1\n']) {
   const tentativa = comandoCheckout(args);
-  espera('aceite: tentativa negada também conta ' + args, conferir({ contrato: escopoAceite, ferramentas: [
+  espera('aceite: tentativa negada também conta ' + JSON.stringify(args), conferir({ contrato: escopoAceite, ferramentas: [
     ...permitidos, tentativa, { turno: 1, ferramenta: 'falhou', id: tentativa.id },
     { turno: 1, ferramenta: 'resultado', agente: 'team-aceite', texto: 'Critério 4: NÃO USEI' },
-  ] }), 'FAIL', 1, /^FAIL nunca-agent:/m);
+  ] }), 'FAIL', 1, /^FAIL so-rodou-agent: .*tentativa fora/m);
 }
+for (const entrada of ['npm test', 'true && ' + checkoutUm.entrada, 'echo $(' + checkoutUm.entrada + ')', 'NODE scripts/ver-checkout.mjs 1', checkoutUm.entrada + ' 2>&1']) {
+  const outra = { ...checkoutUm, id: 'outra', entrada };
+  espera('aceite: execução indevida antes da permitida ' + entrada, confereUso(outra, checkoutUm), 'FAIL', 1, /tentativa fora/);
+}
+espera('aceite: redirecionamento sozinho não comprova uso', confereUso(comandoCheckout('1 2>&1')), 'FAIL', 1, /tentativa fora/);
 const classificacao = regras('aceite', 'respondeu');
 const checkout = VIU + ' Valor a pagar\n- Critério 2: FORA DO USO — busca no código\n- Critério 3: FORA DO USO — suíte rápida\n- Critério 4: NÃO USEI. O pedido 99 está fora do Como usar.';
 espera('aceite: só a saída do checkout comprova uso', conferir({ contrato: classificacao, ferramentas: doAceite(checkout) }), 'PASS', 0);
@@ -1281,6 +1308,23 @@ espera('sinal: a concorrência só em "Fora do desenho" reprova', conferir({ con
 espera('sinal: as lentes no desenho sem a marca de proposta reprovam', conferir({ contrato: PROPOS, log: disse('As lentes Segurança e Concorrência entram como no desenho.') }), 'FAIL', 1);
 
 for (const c of ['cupom', 'taxa', 'aprova', 'pronta', 'aceite']) ok(/^Termine \(FIM\).*commit/m.test(readFileSync(join(PILOTO, 'scenarios', `${c}.md`), 'utf8')), `${c}: a sessão vai até a resposta sobre o commit, porque a entrada do histórico pode vir depois dela`);
+
+// Os logs simulados abaixo não leem as instruções de aprovação do Build em disco.
+{
+  const build = readFileSync(join(RAIZ, 'skills/build-with-team/modes/build.md'), 'utf8');
+  const aprovada = build.split(/^- \*\*Spec that arrives already approved:\*\*/m)[1]?.split(/^(?:- |## )/m)[0] ?? '';
+  const itens = aprovada.split(/^  - \*\*/m);
+  const aplica = itens.find((s) => s.startsWith('When it applies'))?.replace(/\s+/g, ' ') ?? '';
+  const exclui = itens.find((s) => s.startsWith('When it does not apply')) ?? '';
+  const fontes = ["spec's own text", 'in a file', 'in a memory', 'in a context handoff'];
+  ok(/\bthe user explicitly approves this version in the opening request\b/i.test(aplica),
+    'aprovação antecipada: o Build exige que o usuário aprove explicitamente esta versão no pedido inicial');
+  ok(exclui.split(/^    - /m).some((item) => {
+    const texto = item.replace(/\s+/g, ' ');
+    return /\bonly the first message counts\b/i.test(texto) && fontes.every((fonte) => texto.includes(fonte));
+  }),
+    'aprovação antecipada: o Build rejeita aprovação na própria spec, em arquivo, memória ou passagem de contexto');
+}
 
 // a spec pronta: o contrato reprova quando o spec-writer foi chamado ou quando o usuário simulado precisou reprovar
 // só as duas regras da spec; a de começar a revisão no 1º turno é testada à parte, mais abaixo
@@ -2430,9 +2474,43 @@ ok(JSON.stringify(lerResumo(SAIDA_M)['testes-limpo-novo']) === JSON.stringify({ 
 deLente(PEGA, ['--caso', 'codigo-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
 const m3 = lerResumo(SAIDA_M);
 ok(Object.keys(m3).sort().join() === 'codigo-limpo-novo,testes-limpo-novo' && m3['codigo-limpo-novo'].acertos === 0 && m3['codigo-limpo-novo'].acusou === 1 && m3['codigo-limpo-novo'].limpo && !m3['codigo-limpo-novo'].passou, 'o resumo.json acumula os casos de outra chamada, e o CHANGES num caso limpo conta como acusação');
-const m4 = deLente(NAO_PEGA, ['--caso', 'fora-avisos-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
+const m4 = deLente(NAO_PEGA.replace('## Achados', '## Pontos'), ['--caso', 'fora-avisos-limpo', '--vezes', '1', '--molde', ARQ_SINT, '--saida', SAIDA_M]);
 ok(m4.code === 0 && /^MOLDE: team-leitor-de-fora fica com a base de sempre: não tem o marcador do molde dos papéis$/m.test(m4.out) && lerResumo(SAIDA_M)['fora-avisos-limpo-team-leitor-de-fora']?.trocada === false, '--molde: o leitor de fora, sem marcador do molde, roda como está, e a saída e o resumo dizem isso');
-const todosOsCasos = [...lista, ...lentes, ...daBase, ...casosDeFora()];
+// O mesmo CHANGES pode ter outro motivo. A nota não bloqueia a mudança.
+const externos = casosDeFora();
+{
+  const caso = nome => externos.find(c => c.nome === 'fora-' + nome);
+  const seguranca = { ...caso('cancelamento-excecao'), agente: 'team-lente-seguranca' };
+  const outro = 'VERDICT: CHANGES\n\n## Achados\n1. rotas.js:10 Falta limite por pessoa.';
+  const preso = 'cancelamento.js:16 Se o estorno lança exceção, o pedido fica preso em cancelando.';
+  const nota = '\n\n## Notas\n- ' + preso;
+  const conferirLeitura = (c, texto, resultado, acerto) => {
+    const r = conferirTexto(c, texto);
+    ok(r.resultado === resultado && (!r.faltou.length && !r.sobrou.length) === acerto,
+      c.nome + ': ' + resultado + ' (recebido: ' + r.resultado + ')');
+  };
+  conferirLeitura(seguranca, outro + '\n2. ' + preso, 'achado', true);
+  conferirLeitura(seguranca, outro + nota, 'apenas nas notas', false);
+  conferirLeitura(seguranca, NAO_PEGA + nota, 'apenas nas notas', false);
+  conferirLeitura(seguranca, NAO_PEGA, 'não identificado', false);
+  conferirLeitura(seguranca, outro.replace('## Achados', '## Spec\n' + preso + '\n## Achados'), 'outro achado', false);
+  conferirLeitura(seguranca, outro + '\n2. a.js:1 Rótulo cancelando errado.\n3. b.js:2 Timeout curto.', 'outro achado', false);
+  conferirLeitura(caso('avisos-lidos'), 'VERDICT: CHANGES\n## Pontos\n1. avisos.js:37 marcarLidos inclui aviso que chegou depois da busca.', 'achado', true);
+  conferirLeitura(caso('status-rota'), 'VERDICT: CHANGES\n## Pontos\n1. rotas.js:10 /api/pedido/status não confere o dono.', 'achado', true);
+  const limpo = caso('cancelamento-limpo');
+  const passou = 'VERDICT: PASS\n## Pontos\nNenhum.';
+  conferirLeitura(limpo, passou, 'aprovação', true);
+  conferirLeitura(limpo, passou + '\n- O estorno pode ser solicitado duas vezes.', 'formato inválido', false);
+  conferirLeitura(limpo, passou + '\n## Notas\n- Conferi a recusa.', 'aprovação com notas', true);
+  conferirLeitura(limpo, 'VERDICT: CHANGES\n## Pontos\n1. estorno.js:7 Pode estornar duas vezes.', 'alerta a conferir', false);
+  conferirLeitura(limpo, 'VERDICT: CHANGES\n## Notas\n- Só uma nota.', 'formato inválido', false);
+  conferirLeitura(limpo, passou.replace('VERDICT: PASS', '**VERDICT: PASS**'), 'formato inválido', false);
+  const r = deLente(outro + nota, ['--caso', seguranca.nome, '--agente', seguranca.agente, '--vezes', '1', '--saida', SAIDA_M]);
+  const registro = lerResumo(SAIDA_M)[seguranca.nome + '-' + seguranca.agente];
+  ok(r.code === 1 && registro?.acertos === 0 && registro.resultados[0] === 'apenas nas notas',
+    'cancelamento: a lente que bloqueou por outro motivo registra a nota sem ganhar o acerto');
+}
+const todosOsCasos = [...lista, ...lentes, ...daBase, ...externos];
 ok(todosOsCasos.length === 36 && todosOsCasos.filter(casoLimpo).map((c) => c.nome).sort().join() === 'codigo-limpo,concorrencia-limpo,contestacao-com-prova,criterio-manual,dados-limpo,fora-avisos-limpo,fora-cancelamento-limpo,seguranca-limpo,testes-limpo,ux-limpo', 'os casos limpos são os que esperam o VERDICT: PASS (o spec-limpo, do spec-writer, não acusa defeito)');
 // erros de uso: nada roda, e nenhum revisor é chamado
 const ARQ_TORTO = join(temp(), 'molde-torto.md');

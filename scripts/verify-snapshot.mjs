@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { containsSecret } from '../skills/build-with-team/scripts/secrets.mjs';
 
 const SKILL = process.env.SKILL_MD ?? fileURLToPath(new URL('../skills/build-with-team/modes/build.md', import.meta.url));
 const scripts = join(dirname(SKILL),'../scripts');
@@ -63,6 +64,15 @@ function verify(shell) {
   write(d, 'a.txt', blob(a)); write(d, 'new file with spaces.txt', blob(addedFile));
   ok(snapshot(d).stdout === before, 'Restored content produces the same snapshot');
 
+  if (process.platform !== 'win32') {
+    const file = join(d, 'new file with spaces.txt'), mode = statSync(file).mode & 0o777;
+    chmodSync(file, mode ^ 0o100);
+    try {
+      const after = snapshot(d);
+      ok(after.status === 0 && after.stdout !== before, 'Detects an executable-bit change without a content change');
+    } finally { chmodSync(file, mode); }
+  }
+
   write(d, 'a.txt', 'edited again\n');
   const edited = snapshot(d).stdout;
   ok(edited !== before, 'Detects edits');
@@ -71,6 +81,30 @@ function verify(shell) {
   ok(staged !== edited, 'Detects staging');
   git(d, 'commit', '-qm', 'mid-round commit');
   ok(snapshot(d).stdout !== staged, 'Detects commits');
+
+  const marker = 'senha: ' + ['MARCADOR', 'FICTICIO', 'SEM', 'VALOR'].join('_');
+  ok(containsSecret(marker), 'The secret filter recognizes the synthetic marker');
+  for (const [name, content, ignored] of [
+    ['.env.local', 'COR_DA_LOJA=azul\n', false],
+    ['a.txt', marker, false],
+    ['.env.ignored', 'COR_DA_LOJA=verde\n', true],
+  ]) {
+    const isolated = repo();
+    writeFileSync(join(isolated, '.git/info/exclude'), '\n!.env.local\n.env.ignored\n', { flag: 'a' });
+    write(isolated, name, content);
+    const listing = git(isolated, 'ls-files', '-m', '-o', '--exclude-standard', '--', name);
+    const id = git(isolated, 'hash-object', '--no-filters', '--', name);
+    const hash = id.stdout.trim();
+    const absent = () => git(isolated, 'cat-file', '-e', hash).status === 1;
+    const ready = listing.status === 0 && listing.stdout.trim() === (ignored ? '' : name)
+      && id.status === 0 && absent();
+    ok(ready, name + ': private input is absent from the object store initially');
+    if (!ready) continue;
+    const result = snapshot(isolated);
+    ok(result.status === 0 && readFileSync(join(isolated, name), 'utf8') === content,
+      name + ': input stays intact');
+    ok(absent(), name + ': private content stays out of the object store');
+  }
 
   const extra = repo();
   const initial = snapshot(extra).stdout;

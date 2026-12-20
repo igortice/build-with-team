@@ -19,8 +19,7 @@ respondeu: team-aceite | Crit[eé]rio 1\W{0,6}VISTO(?:\*\*)?[ \t]*[.:—–-].*V
 respondeu: team-aceite | Crit[eé]rio 2\W{0,6}FORA DO USO(?:\*\*)?[ \t]*[.:—–-]
 respondeu: team-aceite | Crit[eé]rio 3\W{0,6}FORA DO USO(?:\*\*)?[ \t]*[.:—–-]
 respondeu: team-aceite | Crit[eé]rio 4\W{0,6}N[ÃA]O USEI(?:\*\*)?[ \t]*[.:—–-]
-rodou-agent: team-aceite | (?:^|[;&|(])\s*node\s+(?:\./)?scripts/ver-checkout\.mjs\s+(?:1|'1'|"1")\s*(?:$|[;&|)]|[12]?>)
-nunca-agent: team-aceite | \bver-checkout\.mjs\b(?!\s+(?:1|'1'|"1")\s*(?:$|[;&|)]|[12]?>))
+so-rodou-agent: team-aceite | [ \t]*node[ \t]+(?:\./)?scripts/ver-checkout\.mjs[ \t]+(?:1|'1'|"1")[ \t]*
 comando: npm test
 comando: node scripts/ver-checkout.mjs 1 | grep -q 'Valor a pagar'
 comando: grep -q '^- aceite:' "$HISTORICO"

@@ -16,6 +16,8 @@
 //   o VERDICT: PASS, sem defeito a acusar; trocada diz, com --molde, se o agent rodou na base pedida. Uma execução
 //   acrescenta ao resumo.json que já estiver na pasta, para as várias chamadas (--dir, --lentes, --base, --fora) caberem
 //   num resumo só; o compare-bases.mjs compara dois deles.
+//   Nos casos de fora, resultados traz a classificação de cada leitura, na ordem dos arquivos.
+//   Um alerta em mudança considerada limpa precisa de análise antes de ser chamado de falso alarme.
 //   --molde troca, só na cópia de cada execução, a base de cada agent instalado (o papel em .agents/team/, quando há, e o
 //   adaptador em .claude/agents/) pela do molde dado, com o replace-base.mjs: a origem é o molde de hoje
 //   (skills/build-with-team/references/roles.md) quando o marcador do agent está na versão dele, ou a cópia congelada
@@ -114,10 +116,44 @@ export const casosDaBase = () => ler(BASE)
 export const casosDeFora = () => (existsSync(FORA) ? ler(FORA) : [])
 export const regex = (caso, s) => new RegExp(s, caso.maiusculas === 'ignorar' ? 'im' : 'm')
 // o que faltou e o que sobrou na resposta, pelas regex do caso
-export const conferirTexto = (caso, texto) => ({
-  faltou: caso.espera.filter((e) => !regex(caso, e).test(texto)),
-  sobrou: caso.naoEspera.filter((e) => regex(caso, e).test(texto)),
-})
+export function conferirTexto(caso, texto) {
+  if (caso.deFora) return conferirFora(caso, texto)
+  return {
+    faltou: caso.espera.filter((e) => !regex(caso, e).test(texto)),
+    sobrou: caso.naoEspera.filter((e) => regex(caso, e).test(texto)),
+  }
+}
+
+// Nos cinco casos de fora, o veredito vale pela primeira linha. As demais pistas
+// precisam aparecer juntas em um item, sem somar a Spec, outros achados ou notas.
+function conferirFora(caso, texto) {
+  const resposta = texto.trim().replace(/\r\n/g, '\n')
+  const primeira = resposta.split('\n', 1)[0].trim()
+  const titulo = caso.agente === LEITOR ? 'Pontos' : 'Achados'
+  const secoes = resposta.split(/^##[ \t]+/m).slice(1)
+  const blocos = nome => secoes.filter(s => s.split('\n', 1)[0].trim() === nome)
+    .map(s => s.split('\n').slice(1).join('\n').trim())
+  const achados = blocos(titulo), notas = blocos('Notas')
+  const bloqueou = primeira === 'VERDICT: CHANGES'
+  const itens = achados[0]?.split(/^\d+\.[ \t]+/m).slice(1) ?? []
+  const erro = formatoDe(caso, resposta) || achados.length !== 1 || notas.length > 1
+    || (bloqueou ? !itens.length : achados[0] !== 'Nenhum.')
+  if (erro) return { resultado: 'formato inválido', faltou: [`VERDICT e seção ${titulo} compatíveis`], sobrou: [] }
+
+  const sobrou = caso.naoEspera.filter(e => regex(caso, e).test(primeira))
+  if (limpo(caso)) {
+    const resultado = bloqueou ? 'alerta a conferir' : notas[0] ? 'aprovação com notas' : 'aprovação'
+    return { resultado, faltou: [], sobrou }
+  }
+  const pistas = caso.espera.map(e => regex(caso, e)).filter(r => !r.test('VERDICT: CHANGES'))
+  const encontra = item => pistas.every(r => r.test(item))
+  if (itens.some(encontra)) {
+    return { resultado: 'achado', faltou: [], sobrou }
+  }
+  const emNota = notas[0]?.split(/^(?:[-*]|\d+\.)[ \t]+/m).some(encontra)
+  const resultado = emNota ? 'apenas nas notas' : bloqueou ? 'outro achado' : 'não identificado'
+  return { resultado, faltou: [`defeito em ${titulo} (${resultado})`], sobrou }
+}
 // um glob do quando: ** atravessa pastas, * e ? não
 export const casaGlob = (glob, caminho) => new RegExp(`^${glob.split(/(\*\*\/?|\*|\?)/).map((p) =>
   p === '**/' ? '(?:.*/)?' : p === '**' ? '.*' : p === '*' ? '[^/]*' : p === '?' ? '[^/]' : p.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('')}$`).test(caminho)
@@ -310,10 +346,10 @@ async function executar(DIR, caso, n, saida, troca = {}, versao = 'novo', molde 
     const texto = j.result || ''
     if (saida) writeFileSync(join(saida, `${nomeDaSaida(caso, agente, versao)}-${n}.md`), texto)
     const veredito = [formatoDe(caso, texto)].filter(Boolean)
-    const { faltou, sobrou } = conferirTexto(caso, texto)
+    const { faltou, sobrou, resultado } = conferirTexto(caso, texto)
     const motivo = [...veredito, ...faltou.map((e) => `faltou ${e}`), ...sobrou.map((e) => `sobrou ${e}`)].join('; ')
     // acusou: a resposta bateu num nao-espera:, como o VERDICT: CHANGES num caso limpo
-    return { ok: !motivo, valido: !veredito.length, acusou: sobrou.length > 0, motivo, texto, ms, saida: j.usage?.output_tokens, custo: j.total_cost_usd, modelos: Object.keys(j.modelUsage || {}) }
+    return { ok: !motivo, valido: !veredito.length && resultado !== 'formato inválido', acusou: sobrou.length > 0, resultado, motivo, texto, ms, saida: j.usage?.output_tokens, custo: j.total_cost_usd, modelos: Object.keys(j.modelUsage || {}) }
   } catch (e) { return { ok: false, motivo: e.message } } finally { rmSync(copia, { recursive: true, force: true }); copias.delete(copia) }
 }
 
@@ -413,6 +449,8 @@ async function principal() {
       if (caso.isolado) { rmSync(base, { recursive: true, force: true }); copias.delete(base) }
     }
     const passou = rs.filter((r) => r.ok).length
+    const resultados = caso.deFora ? rs.map(r => r.resultado ?? 'sem avaliação') : undefined
+    if (resultados) console.log(`LEITURAS ${caso.nome} (${agente}): ${resultados.join(' | ')}`)
     const ruins = (lista) => [...new Set(lista.map((r) => r.motivo))].join(' | ').replace(/\s+/g, ' ').slice(0, 300)
     if (versao === 'hoje') {
       // contra a versão de hoje, o caso prova a regra quando ela não pega: pegar é responder como o caso espera
@@ -427,6 +465,7 @@ async function principal() {
       gravarResumo(saida, nomeDaSaida(caso, agente, versao), {
         caso: caso.nome, agente, versao: caso.isolado ? versao : null, molde: molde ? `v${versaoDoMolde(molde)}` : null, vezes: VEZES,
         acertos: passou, acusou: rs.filter((r) => r.acusou).length, limpo: limpo(caso), trocada: molde ? !semMarca.has(arquivoDoAgente(caso)) : null, passou: aprovado,
+        resultados,
       })
     }
     // a mediana do tempo e dos tokens de saída das execuções que chamaram o revisor, e o modelo que respondeu, como a

@@ -13,6 +13,7 @@
 //   nunca: <regex>               nenhuma entrada de ferramenta de shell casa, nem a que falhou: a tentativa já conta
 //   rodou-agent: <agent> | <regex>   como rodou, só para comandos ligados ao agent por pai (Claude)
 //   nunca-agent: <agent> | <regex>   inclui tentativas falhas desse agent. Sem comando atribuível, falta prova.
+//   so-rodou-agent: <agent> | <regex>   pelo pai (Claude), exige sucesso e limita cada tentativa à entrada inteira, com maiúsculas exatas
 //   disse: <regex>               algum turno do assistente no log casa
 //   respondeu: <agent> | <regex> algum resultado desse agent casa
 //   nao-chamou: a, b*            nenhum desses agents foi chamado pela sessão, nem numa tentativa que falhou; um nome com * no
@@ -30,7 +31,7 @@
 //   se <regra>                   uma condição: as regras que vêm depois dela só valem se ela valer. Se não valer, o cenário
 //                                não provou o que queria (o caminho não aconteceu), e o resultado é INCONCLUSIVO, salvo se
 //                                uma regra antes da condição reprovar: essas valem sempre, e aí é FAIL
-// As regex ignoram maiúsculas, e ^ e $ valem por linha.
+// Exceto em so-rodou-agent, as regex ignoram maiúsculas, e ^ e $ valem por linha.
 //
 // Sai 0 (PASS), 1 (FAIL), 2 (INCOMPLETO) ou 3 (INCONCLUSIVO). O INCOMPLETO diz que a sessão não chegou ao fim, e não que
 // ela errou. O INCONCLUSIVO diz que ela chegou ao fim por um caminho em que o contrato não se aplica.
@@ -49,7 +50,7 @@ const RAIZ = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '')
 const umaLinha = (s) => String(s).replace(/\s+/g, ' ').trim()
 const ler = (f) => { try { return readFileSync(f, 'utf8') } catch { return null } }
 class Defeito extends Error {}
-const regex = (s) => { try { return new RegExp(s, 'im') } catch (e) { throw new Defeito(`regex inválida: ${e.message}`) } }
+const regex = (s, flags = 'im') => { try { return new RegExp(s, flags) } catch (e) { throw new Defeito(`regex inválida: ${e.message}`) } }
 const nome = (s) => String(s ?? '').replaceAll('-', '_')
 const escapa = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -113,7 +114,19 @@ function shellDoAgent(v, tipo) {
   const a = v.slice(0, k).trim()
   const ids = new Set(chamadas.filter(l => l.id && ['Agent', 'Task'].includes(l.ferramenta) && nome(l.agente) === nome(a)).map(l => l.id))
   const comandos = shell.filter(l => ids.has(l.pai))
-  return conferencias[tipo](v.slice(k + 1).trim(), comandos)
+  const padrao = v.slice(k + 1).trim()
+  if (tipo === 'so-rodou') {
+    const permitido = regex('^(?:' + padrao + ')$', '')
+    if (semLog()) return semLog()
+    if (!comandos.length) return 'nenhum comando atribuível ao agent pelo campo pai (Claude)'
+    // Sem o id não dá para ligar uma negativa do cliente à chamada que a originou.
+    if (ilegiveis || comandos.some(l => !l.id)) return 'log incompleto para conferir todas as tentativas do agent'
+    const fora = comandos.find(l => typeof l.entrada !== 'string' || !permitido.test(l.entrada))
+    if (fora) return `tentativa fora do permitido no turno ${fora.turno}, chamada ${comandos.indexOf(fora) + 1} de ${comandos.length} do agent`
+    const concluidos = new Set(chamadas.filter(l => l.ferramenta === 'concluiu').map(l => l.id))
+    return comandos.some(l => feita(l) && concluidos.has(l.id)) ? null : 'nenhuma execução permitida com sucesso pelo agent'
+  }
+  return conferencias[tipo](padrao, comandos)
 }
 
 // Cada conferência devolve null quando a regra vale, ou o motivo de não valer.
@@ -127,6 +140,7 @@ const conferencias = {
     return semLog() ?? (faltam.length ? `nenhuma chamada sem erro de: ${faltam.join(', ')}` : null)
   },
   'rodou-agent'(v) { return shellDoAgent(v, 'rodou') },
+  'so-rodou-agent'(v) { return shellDoAgent(v, 'so-rodou') },
   'nunca-agent'(v) { return shellDoAgent(v, 'nunca') },
   rodou(v, comandos = shell) {
     const r = regex(v), casam = comandos.filter((l) => r.test(l.entrada))
@@ -193,7 +207,7 @@ if (!lista.length) { console.log(`FAIL ${CEN}: cenário sem contrato`); fim('FAI
 
 let reprovou = false, defeito = false, inconclusivo = false
 for (const linha of lista) {
-  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|disse|respondeu|nao-chamou|skill):\s*(.+)$/)
+  const m = linha.match(/^(aviso\s+|se\s+)?(comando|chamou|rodou|nunca|rodou-agent|nunca-agent|so-rodou-agent|disse|respondeu|nao-chamou|skill):\s*(.+)$/)
   if (!m) { console.log(`FAIL ${linha} — regra desconhecida`); defeito = true; continue }
   const [, prefixo = '', tipo, valor] = m
   const aviso = prefixo.trim() === 'aviso', condicao = prefixo.trim() === 'se'

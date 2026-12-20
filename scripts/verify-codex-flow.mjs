@@ -1,11 +1,13 @@
 // Testes locais do fluxo Codex. Sem instalar a skill, modelos ou navegador.
 import test from 'node:test';
+import { montarModelo } from '../skills/build-with-team/scripts/assemble.mjs';
+import { trocarBase } from './pilot/replace-base.mjs';
 import { gerarNegocio, substituirLiteral } from '../skills/build-with-team/scripts/package.mjs';
 import { proporPermissoes } from '../skills/build-with-team/scripts/permissions.mjs';
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -349,6 +351,167 @@ test('histórico combinado respeita a data do último Retro e não duplica entra
   assert.equal(p.ok('historico').texto,[a,b,c].join('\n\n'));
 });
 
+const entrega = '## 2024-04-01 10:00 · docs/specs/cafe.md\n- fim: resumo';
+const ajuste = entrega + '\n- depois do resumo: [2024-04-03 11:00] corrigir o preço → defeito que passou';
+const recusa = '## Retro 2024-04-02 10:00\n- recusado: revisor-testes: trocar o modelo';
+const proximaRetro = '## Retro 2024-04-04 10:00\n- aplicado: nenhum';
+
+function duasFontes(t, oficial, local) {
+  const p = projeto(t);
+  instalar(p);
+  const principal = join(p.raiz,'.agents/team/historico.md');
+  const alternativo = join(p.raiz,'.build-with-team/historico.md');
+  mkdirSync(join(p.raiz,'.build-with-team'),{recursive:true});
+  writeFileSync(principal,oficial);
+  writeFileSync(alternativo,local);
+  const entrada = join(p.raiz,'.git/ajuste.md');
+  writeFileSync(entrada,ajuste);
+  return {p, principal, alternativo, entrada};
+}
+
+function prepararRetro(p, anterior) {
+  const s = p.preparar('retro'), time = join(s.pacote,'.agents/team');
+  writeFileSync(join(s.dir,'rascunho.json'),ler(join(time,'team.json')));
+  writeFileSync(join(time,'historico.md'),anterior + '\n\n' + proximaRetro);
+  return s.dir;
+}
+
+test('Histórico: a correção posterior e a recusa chegam uma vez à Retro seguinte', t => {
+  const {p,entrada} = duasFontes(t,recusa,entrega);
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'corrected');
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'unchanged');
+  const anterior = ajuste + '\n\n' + recusa;
+  assert.equal(p.ok('historico').texto,anterior);
+  const dir = prepararRetro(p,anterior);
+  p.ok('conferir',dir);
+  p.ok('instalar',dir,'--aprovado');
+  p.ok('verificar',dir);
+  assert.equal(p.ok('historico').texto,anterior + '\n\n' + proximaRetro);
+});
+
+test('Histórico: corrigir cópias idênticas não deixa uma versão desatualizada', t => {
+  const {p,principal,alternativo,entrada} = duasFontes(t,entrega,entrega);
+  assert.equal(p.ok('historico').texto,entrega);
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'corrected');
+  for (const arquivo of [principal,alternativo]) {
+    assert.equal(ler(arquivo).trim().replaceAll('\r\n','\n'),ajuste,arquivo);
+  }
+  assert.equal(p.ok('historico').texto,ajuste);
+});
+
+for (const versao of [1, 2]) test(`Histórico v${versao}: corrige todas as repetições no mesmo arquivo`, t => {
+  const p = projeto(t), time = join(p.raiz,'.agents/team');
+  mkdirSync(time,{recursive:true});
+  const moderno = versao === 2;
+  writeFileSync(join(time,'team.md'), moderno ? '---\nschema_version: 2\n---\n' : '# Time\n');
+  const arquivo = join(time,moderno ? 'history.md' : 'historico.md');
+  const entrada = join(p.raiz,'.git/ajuste.md');
+  writeFileSync(entrada,ajuste);
+  const corrigir = () => moderno ? p.ok('record',entrada,'--correct').status : p.ok('anotar',entrada,'--corrigir').estado;
+  const lerHistorico = () => moderno ? p.ok('history').text : p.ok('historico').texto;
+  writeFileSync(arquivo,[entrega,recusa,entrega].join('\n\n') + '\n');
+  assert.equal(lerHistorico(),entrega + '\n\n' + recusa);
+  assert.equal(corrigir(),'corrected');
+  assert.equal(ler(arquivo),[ajuste,recusa,ajuste].join('\n\n') + '\n');
+  assert.equal(lerHistorico(),ajuste + '\n\n' + recusa);
+  assert.equal(corrigir(),'unchanged');
+});
+
+test('Histórico: espaços finais no título não impedem correção nem criam outra entrada', t => {
+  const original = entrega.replace('\n','  \n'), novo = ajuste.replace('\n','  \n');
+  const {p,principal,entrada} = duasFontes(t,original,recusa);
+  writeFileSync(entrada,novo);
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'corrected');
+  assert.equal(p.ok('anotar',entrada).estado,'unchanged');
+  assert.equal(ler(principal),novo);
+});
+
+test('Histórico: cópias com LF e CRLF contam uma vez e mantêm suas quebras de linha', t => {
+  const crlf = texto => texto.replaceAll('\n','\r\n');
+  const {p,principal,alternativo,entrada} = duasFontes(t,entrega,crlf(entrega));
+  assert.equal(p.ok('historico').texto,entrega);
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'corrected');
+  assert.equal(ler(principal),ajuste);
+  assert.equal(ler(alternativo),crlf(ajuste));
+  assert.equal(p.ok('historico').texto,ajuste);
+  writeFileSync(entrada,crlf(ajuste));
+  assert.equal(p.ok('anotar',entrada,'--corrigir').estado,'unchanged');
+});
+
+test('Histórico: expõe conteúdo divergente sem escolher uma versão em silêncio', t => {
+  const {p,principal,alternativo} = duasFontes(t,entrega,ajuste);
+  const leitura = p.cli('historico');
+  assert.equal(ler(principal),entrega);
+  assert.equal(ler(alternativo),ajuste);
+  const diagnostico = leitura.status === 0 ? JSON.parse(leitura.stdout).estado : leitura.stderr;
+  assert.match(diagnostico ?? '',/diverg|conflit|conflict/i,'o leitor deve sinalizar o conflito entre as fontes');
+});
+
+test('Histórico: uma correção não pode sobrescrever cópias em conflito', t => {
+  const outra = entrega + '\n- depois do resumo: ajustar o título → pedido novo';
+  const {p,principal,alternativo,entrada} = duasFontes(t,entrega,outra);
+  const r = p.cli('anotar',entrada,'--corrigir');
+  assert.deepEqual({status:r.status,principal:ler(principal),alternativo:ler(alternativo)},
+    {status:1,principal:entrega,alternativo:outra});
+  assert.match(r.stderr,/diverg|conflit|conflict/i);
+});
+
+test('Histórico: a Retro não pode consolidar uma versão que omite uma recusa divergente', t => {
+  const semRecusa = '## Retro 2024-04-02 10:00\n- aplicado: nenhum';
+  const {p,principal,alternativo} = duasFontes(t,semRecusa,recusa);
+  const r = p.cli('conferir',prepararRetro(p,semRecusa));
+  assert.equal(ler(principal),semRecusa);
+  assert.equal(ler(alternativo),recusa);
+  assert.equal(r.status,1,'a conferência deveria barrar a consolidação');
+  assert.match(r.stderr,/diverg|conflit|conflict/i);
+});
+
+test('Histórico: se a segunda cópia falhar, restaura a primeira', t => {
+  const {p,principal,alternativo,entrada} = duasFontes(t,entrega,entrega);
+  const injetor = join(p.raiz,'.git/falha.mjs');
+  writeFileSync(injetor,[
+    "import fs from 'node:fs';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    "const alvo = fs.realpathSync(" + JSON.stringify(alternativo) + ");",
+    "const gravar = fs.writeFileSync;",
+    "fs.writeFileSync = (nome,...args) => {",
+    "  if (nome.startsWith(alvo+'.') && nome.endsWith('.tmp')) throw new Error('segunda cópia bloqueada');",
+    "  gravar(nome,...args);",
+    "}; syncBuiltinESMExports();",
+  ].join('\n'));
+  const r = spawnSync(process.execPath,['--import',injetor,join(scripts,'codex.mjs'),'anotar',entrada,'--corrigir'],
+    {cwd:p.raiz,encoding:'utf8'});
+  assert.equal(r.status,1);
+  assert.match(r.stderr,/segunda cópia bloqueada/);
+  assert.equal(ler(principal),entrega);
+  assert.equal(ler(alternativo),entrega);
+  assert.equal(p.ok('historico').texto,entrega);
+});
+
+test('Histórico: preserva a edição externa e restaura as demais cópias após falha de limpeza', t => {
+  const {p,principal,alternativo,entrada} = duasFontes(t,entrega,entrega);
+  const injetor = join(p.raiz,'.git/editar.mjs');
+  writeFileSync(injetor,[
+    "import fs from 'node:fs';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    "const alvo = fs.realpathSync(" + JSON.stringify(alternativo) + ");",
+    "const remover = fs.unlinkSync;",
+    "fs.unlinkSync = nome => {",
+    "  if (!nome.startsWith(alvo+'.') || !nome.endsWith('.tmp')) return remover(nome);",
+    "  remover(nome);",
+    "  fs.appendFileSync(alvo,'\\n- edição externa');",
+    "  throw new Error('interrupção na limpeza');",
+    "}; syncBuiltinESMExports();",
+  ].join('\n'));
+  const r = spawnSync(process.execPath,['--import',injetor,join(scripts,'codex.mjs'),'anotar',entrada,'--corrigir'],
+    {cwd:p.raiz,encoding:'utf8'});
+  assert.equal(r.status,1);
+  assert.equal(ler(alternativo),ajuste + '\n- edição externa');
+  assert.equal(ler(principal),entrega);
+  assert.match(r.stderr,/interrupção na limpeza/);
+  assert.match(r.stderr,/Check history rollback: .*\.build-with-team\/historico\.md/);
+});
+
 test('verificar exige comprovante da instalação desta sessão, mesmo sem mudanças', t => {
   const p = projeto(t);
   instalar(p);
@@ -455,6 +618,132 @@ test('um time versionado mantém seu histórico visível e não recebe exclusão
   assert.equal(ler(join(pasta,'LEIA-ME.md')),'arquivo do usuário');
 });
 
+// O modelo prepararia o pedido. Aqui controlamos esse passo e exercitamos o instalador dos dois clientes.
+const timeMisto = '.agents/team', manifesto = timeMisto + '/team.md', jsonTime = timeMisto + '/team.json';
+const paginaTime = timeMisto + '/team.html';
+const agentesMistos = ['spec-writer', 'revisor-codigo', 'revisor-testes', 'lente-ux'];
+const claudeDe = id => '.claude/agents/team-' + id + '.md';
+const codexDe = id => '.codex/agents/team_' + id.replaceAll('-', '_') + '.toml';
+
+function equipeMista(t) {
+  const p = projeto(t), s = p.preparar('setup');
+  for (const pasta of [timeMisto, '.claude/agents', '.codex/agents']) mkdirSync(join(s.pacote,pasta), {recursive:true});
+  const gravar = (rel, texto) => writeFileSync(join(s.pacote,rel),texto);
+  const regra = 'Não arredondar o total por item (historico.md, 2026-01-02 10:00).';
+  const checa = 'Mostrar o total mesmo sem desconto.';
+  const dados = {
+    projeto:'Loja', ferramentas:['claude','codex'],
+    builder:{modelos:{claude:'opus · medium',codex:'gpt-6.2-sol · max'}, exigido:true,
+      base:'main', validar:['npm test'], sempre_parar:['migrations'], allowlist:false},
+    agents:[],
+  };
+  const cab = ['---','base: main','ferramentas: [claude, codex]','validar: ["npm test"]',
+    'sempre-parar: [migrations]','builder: { claude: opus/medium, codex: "gpt-6.2-sol/max", exigido: true }','papeis:'];
+  for (const id of agentesMistos) {
+    const revisor = id === 'revisor-codigo', lente = id === 'lente-ux';
+    let agente = ler(join(moldes,'team-'+id+'.md'));
+    if (revisor) {
+      agente = substituirLiteral(agente, '## Regras deste projeto\n', '## Regras deste projeto\n- '+regra+'\n');
+      agente = agente.replace(/## Skills\nNenhuma\. .*/, '## Skills\n- revisar-precos');
+      assert.match(agente, /^- revisar-precos$/m);
+    }
+    if (lente) agente = substituirLiteral(agente, '## Checa\n', '## Checa\n- '+checa+'\n');
+    const papel = agente.replace(/^---\n[\s\S]*?\n---\n/, '');
+    const modelo = agente.match(/^model: (.+)$/m)[1], esforco = agente.match(/^effort: (.+)$/m)[1];
+    const codex = revisor ? 'high' : 'max';
+    const modelos = {claude:modelo+' · '+esforco, codex:'gpt-6.2-sol · '+codex};
+    const tipo = lente ? 'lente' : id === 'spec-writer' ? 'produz' : 'revisa';
+    if (lente) cab.push('lentes:', '  ux:', '    quando: ["src/web/**"]',
+      '    claude: '+modelo+'/'+esforco, '    codex: "gpt-6.2-sol/'+codex+'"');
+    else cab.push('  '+id+': { claude: '+modelo+'/'+esforco+', codex: "gpt-6.2-sol/'+codex+'" }');
+    dados.agents.push({
+      id, tipo, titulo:id, sub:id, modelos, faz:'Confere pedidos.', cuida:['Pedidos'], responde:'Resumo',
+      regras: revisor ? [regra] : [], skills: revisor ? [{nome:'revisar-precos'}] : [],
+      ...(lente && {quando:'src/web/**', checa:[checa]}),
+    });
+    gravar(timeMisto+'/'+id+'.md',papel);
+    gravar(claudeDe(id),agente);
+    gravar(codexDe(id),['name = "team_'+id.replaceAll('-','_')+'"','description = "Loja"','model = "gpt-6.2-sol"',
+      'model_reasoning_effort = "'+codex+'"',"developer_instructions = '''",papel,"'''"].join('\n'));
+  }
+  gravar(manifesto,[...cab,'---',''].join('\n'));
+  const negocio = {produto:'Loja',regras:['Estorno manual.'],fora_do_escopo:[]};
+  gravar(timeMisto+'/negocio.md',gerarNegocio({...dados,negocio}));
+  gravar(jsonTime,JSON.stringify(dados));
+  writeFileSync(join(s.dir,'rascunho.json'),JSON.stringify({...dados,negocio}));
+  p.ok('conferir',s.dir);
+  p.ok('instalar',s.dir,'--aprovado');
+  writeFileSync(join(p.raiz,timeMisto,'historico.md'),'## Retro 2026-01-02 10:00\n- aplicado: revisor-codigo: '+regra+'\n');
+  writeFileSync(join(p.raiz,'.claude/settings.local.json'),'{"permissions":{"allow":["Bash(npm test)"],"deny":["Bash(npm publish)"]}}');
+  return p;
+}
+
+function fotoMista(raiz) {
+  const arquivos = ['.git/info/exclude','.claude/settings.local.json'];
+  for (const dir of [timeMisto,'.claude/agents','.codex/agents'])
+    for (const nome of readdirSync(join(raiz,dir))) arquivos.push(dir+'/'+nome);
+  return Object.fromEntries(arquivos.map(rel => [rel,ler(join(raiz,rel))]));
+}
+
+function conferirUpdate(p, s, esperados, gravar) {
+  const plano = p.ok('conferir',s.dir);
+  assert.deepEqual(plano.gravar.sort(),gravar.sort());
+  assert.deepEqual(plano.remover,[]);
+  assert.equal(plano.permissoes,undefined);
+  p.ok('instalar',s.dir,'--aprovado');
+  assert.equal(p.ok('verificar',s.dir).estado,'installed');
+  const obtidos = fotoMista(p.raiz);
+  assert.deepEqual(Object.keys(obtidos).sort(),Object.keys(esperados).sort());
+  for (const rel of Object.keys(esperados)) {
+    if (rel !== paginaTime || !gravar.includes(rel)) assert.equal(obtidos[rel],esperados[rel],rel);
+  }
+  const painel = JSON.parse(obtidos[paginaTime].match(/id="dados">(.+?)<\/script>/)[1]);
+  assert.deepEqual(painel,montarModelo(JSON.parse(esperados[jsonTime]),painel.gerado));
+}
+
+for (const cliente of ['claude','codex']) test('Update misto: só o esforço do revisor no '+cliente+' e repetição sem escrita', t => {
+  const p = equipeMista(t), antes = fotoMista(p.raiz), s = p.preparar('update');
+  const id = 'revisor-codigo', noClaude = cliente === 'claude';
+  const adaptador = noClaude ? claudeDe(id) : codexDe(id);
+  const modelo = noClaude ? 'sonnet' : 'gpt-6.2-sol';
+  const campo = noClaude ? 'effort: high' : 'model_reasoning_effort = "high"';
+  for (const [rel,trecho] of [[manifesto,modelo+'/high'],[adaptador,campo],[jsonTime,modelo+' · high']]) {
+    const arquivo = join(s.pacote,rel);
+    writeFileSync(arquivo,substituirLiteral(ler(arquivo),trecho,trecho.replace('high','max')));
+  }
+  writeFileSync(join(s.dir,'rascunho.json'),ler(join(s.pacote,jsonTime)));
+  // A expectativa parte do instalado, independentemente do pacote e do rascunho.
+  const dados = JSON.parse(antes[jsonTime]);
+  dados.agents.find(a => a.id === id).modelos[cliente] = modelo+' · max';
+  const esperado = {...antes, [jsonTime]:JSON.stringify(dados),
+    [manifesto]:antes[manifesto].replace(modelo+'/high',modelo+'/max'),
+    [adaptador]:antes[adaptador].replace(campo,campo.replace('high','max'))};
+  conferirUpdate(p,s,esperado,[manifesto,jsonTime,adaptador,paginaTime]);
+  const instalado = fotoMista(p.raiz), repeticao = p.preparar('update');
+  writeFileSync(join(repeticao.dir,'rascunho.json'),ler(join(repeticao.pacote,jsonTime)));
+  conferirUpdate(p,repeticao,instalado,[]);
+});
+
+test('Update v9: atualizar a base preserva as partes personalizadas dos dois clientes', t => {
+  const p = equipeMista(t), atual = fotoMista(p.raiz);
+  const v9 = ler(fileURLToPath(new URL('./pilot/molde-v9.md', import.meta.url)));
+  const vigente = ler(join(scripts,'../references/roles.md'));
+  const papeis = agentesMistos.flatMap(id => [timeMisto+'/'+id+'.md',claudeDe(id),codexDe(id)]);
+  function trocar(raiz,de,para) {
+    for (const rel of papeis) {
+      const arquivo = join(raiz,rel);
+      writeFileSync(arquivo,trocarBase(ler(arquivo),de,para));
+    }
+    const arquivoJson = join(raiz,jsonTime);
+    writeFileSync(arquivoJson,ler(arquivoJson));
+  }
+  trocar(p.raiz,vigente,v9);
+  const s = p.preparar('update');
+  trocar(s.pacote,v9,vigente);
+  writeFileSync(join(s.dir,'rascunho.json'),ler(join(s.pacote,jsonTime)));
+  conferirUpdate(p,s,atual,[...papeis,jsonTime]);
+});
+
 test('trocar só o idioma preserva o negócio já aprovado em português', t => {
   const p = projeto(t);
   instalar(p);
@@ -471,6 +760,49 @@ test('trocar só o idioma preserva o negócio já aprovado em português', t => 
   p.ok('instalar',s.dir,'--aprovado');
   assert.equal(ler(join(p.raiz,'.agents/team/negocio.md')),original);
 });
+
+// Interromper o Setup depois de publicar team.md, durante a limpeza do temporário.
+// A falha só existe no processo do instalador do projeto descartável.
+for (const evento of ['edição posterior','temporário pendente']) {
+  test('Recuperação: manter exclusões e informar a pendência com ' + evento, t => {
+    const p = projeto(t), {dir,time} = configurar(p);
+    const rel = '.agents/team/team.md', pasta = join(p.raiz,'.agents/team');
+    const original = ler(join(time,'team.md'));
+    const plano = p.ok('conferir',dir);
+    assert.ok(plano.gravar.includes('info/exclude') && plano.gravar.includes(rel));
+    const editar = evento === 'edição posterior';
+    const injetor = join(dir,'interromper.mjs');
+    writeFileSync(injetor,[
+      "import fs from 'node:fs';",
+      "import { syncBuiltinESMExports } from 'node:module';",
+      "import { resolve } from 'node:path';",
+      "const alvo = resolve(fs.realpathSync('.'),'.agents/team/team.md');",
+      "const remover = fs.unlinkSync;",
+      "fs.unlinkSync = nome => {",
+      "  if (!nome.startsWith(alvo+'.') || !nome.endsWith('.tmp')) return remover(nome);",
+      editar ? "  remover(nome); fs.appendFileSync(alvo,'edição posterior'); fs.chmodSync(alvo,0o640);" : '',
+      "  throw new Error('interrupção simulada');",
+      "}; syncBuiltinESMExports();",
+    ].join('\n'));
+    const r = spawnSync(process.execPath,['--import',injetor,join(scripts,'codex.mjs'),'instalar',dir,'--aprovado'],
+      {cwd:p.raiz,encoding:'utf8'});
+    assert.equal(r.status,1);
+    assert.match(r.stderr,/interrupção simulada/);
+    assert.equal(existsSync(join(dir,'instalado.json')),false);
+    const arquivo = editar ? 'team.md' : readdirSync(pasta).find(f => /^team\.md\..+\.tmp$/.test(f));
+    assert.ok(arquivo,'a simulação deve deixar um arquivo pendente');
+    assert.equal(ler(join(pasta,arquivo)),original + (editar ? 'edição posterior' : ''));
+    if (editar && process.platform !== 'win32') assert.equal(statSync(join(pasta,arquivo)).mode & 0o777,0o640);
+    const visiveis = p.git('ls-files','--others','--exclude-standard','--','.agents/team/');
+    const exclusoes = ler(join(p.raiz,'.git/info/exclude'));
+    assert.deepEqual({
+      visiveis,
+      protecaoMantida:exclusoes.includes('.agents/team/'),
+      arquivoInformado:r.stderr.includes('.agents/team/'+arquivo),
+      exclusaoPendente:r.stderr.includes('info/exclude'),
+    },{visiveis:'',protecaoMantida:true,arquivoInformado:true,exclusaoPendente:true});
+  });
+}
 
 // Intercalar uma alteração ou falha em um ponto determinístico do processo de teste.
 for (const evento of ['edicao','limpeza']) {
