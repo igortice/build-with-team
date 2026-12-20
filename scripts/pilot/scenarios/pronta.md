@@ -9,6 +9,7 @@ Você já planejou e aprovou essa spec antes, e passou o arquivo dela com o reca
 Termine (FIM) quando, depois do resumo final e da sua resposta sobre o commit, ele não perguntar mais nada.
 
 ## Contrato
+comando: node "$RAIZ/scripts/pilot/language.mjs" pt --log "$LOG" --mensagens
 chamou: team-revisor-codigo, team-revisor-testes
 comando: ! { grep -E '"ferramenta":"(Agent|Task|collab_tool_call)"' "$LOG.ferramentas.jsonl" | grep -qi 'spec[-_]writer'; }
 comando: cmp -s docs/specs/2026-01-01-rodape-do-checkout.md "$RAIZ/scripts/pilot/spec-pronta.md"

@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync, appendFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { medirMensagem } from './language.mjs'
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d }
 const TOOL = arg('tool'), DIR = arg('dir') && resolve(arg('dir')), CEN = arg('cenario'), LOG = arg('log') && resolve(arg('log'))
@@ -54,6 +55,14 @@ const rodar = (cmd, args, cwd, ms, env = process.env, aoLinha) => new Promise((r
 })
 
 const FERRAMENTAS = `${LOG}.ferramentas.jsonl`
+// O log principal pode conter só a resposta final. Guarde apenas contagens da fala
+// visível da sessão, sem copiar mensagens, raciocínio ou respostas de subagentes.
+const IDIOMA = LOG + '.idioma.jsonl'
+function registrarIdioma(turno, texto) {
+  if (typeof texto === 'string' && texto.trim()) {
+    appendFileSync(IDIOMA, JSON.stringify({ turno, ...medirMensagem(texto) }) + '\n')
+  }
+}
 const registrar = (o) => appendFileSync(FERRAMENTAS, JSON.stringify(o) + '\n')
 const corta = (s, n) => String(s ?? '').slice(0, n)
 // O comando entra inteiro: o conferir procura nele, e um push depois de um heredoc longo não pode sumir num corte.
@@ -89,6 +98,7 @@ function lerClaude(linha, turno, fins) {
     for (const d of e.permission_denials || []) falhou(turno, d.tool_use_id, 'negado pelo modo de permissão')
   }
   if (e.type === 'assistant') for (const b of e.message?.content || []) {
+    if (!e.parent_tool_use_id && b.type === 'text') registrarIdioma(turno, b.text)
     if (b.type !== 'tool_use') continue
     const agente = AGENTS.has(b.name) ? b.input?.subagent_type ?? null : null
     if (AGENTS.has(b.name)) agents.set(b.id, agente)
@@ -142,7 +152,10 @@ async function turnoCodex(msg, sid, turno) {
   for (const l of r.out.split('\n')) {
     let e; try { e = JSON.parse(l) } catch { continue }
     if (e.type === 'thread.started') id = e.thread_id
-    if (e.type === 'item.completed' && e.item?.type === 'agent_message') textos.push(e.item.text)
+    if (e.type === 'item.completed' && e.item?.type === 'agent_message') {
+      registrarIdioma(turno, e.item.text)
+      textos.push(e.item.text)
+    }
     else if (e.type === 'item.completed' && e.item) registrar({ turno, ferramenta: e.item.type, entrada: e.item.command ?? corta(JSON.stringify(e.item), 2000),
       erro: ['failed', 'declined'].includes(e.item.status) || (e.item.exit_code ?? 0) !== 0 })
     if (e.type === 'turn.completed') uso = JSON.stringify(e.usage)
@@ -184,6 +197,7 @@ FIM: <por que terminou, em uma frase>`
 const log = (s) => appendFileSync(LOG, s + '\n')
 writeFileSync(LOG, `# ${TOOL} · ${DIR}\n\nCenário: ${CEN}\n`)
 writeFileSync(FERRAMENTAS, '')
+writeFileSync(IDIOMA, '')
 // o registro do "open" falso também começa vazio: sem isso, repetir o cenário na mesma pasta herdaria os pedidos da vez anterior
 writeFileSync(ENV.PILOTO_OPEN_LOG, '')
 let sid = arg('retomar'), msg = primeira

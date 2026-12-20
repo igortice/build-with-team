@@ -13,6 +13,24 @@ import {panelData} from '../skills/build-with-team/scripts/schema.mjs';
 
 const scripts = fileURLToPath(new URL('../skills/build-with-team/scripts/',import.meta.url));
 const read = path => readFileSync(path,'utf8');
+test('Build keeps the conversation language through handoffs, progress, acceptance and the final report', () => {
+  const skill = read(join(scripts,'../SKILL.md'));
+  const contract = read(join(scripts,'../references/format.md'));
+  const build = read(join(scripts,'../modes/build.md'));
+  assert.match(skill, /After a context summary, restore the conversation language before replying/i);
+  assert.match(contract, /original user request or the parent's established reply language/i);
+  assert.match(contract, /Ignore automatic wrappers/i);
+  assert.match(contract, /Portuguese replies, English files and an English panel/);
+  assert.match(contract, /English replies, Portuguese files and a Brazilian Portuguese panel/);
+  assert.match(build, /before the first reply, identify the .*conversation language/i);
+  assert.match(build, /Agents answer in the team's language\. Relay their findings in the conversation language/i);
+  const sections = build.split(/^## /m);
+  for (const title of ['3. Build', 'Aceite', '6. Summary']) {
+    const section = sections.find(s => s.startsWith(title));
+    assert.match(section, /conversation language/i, title);
+  }
+});
+
 function project(t) {
   const root = mkdtempSync(join(tmpdir(),'bwt-language-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));

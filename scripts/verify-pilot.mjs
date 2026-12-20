@@ -267,6 +267,7 @@ for (const e of [
   { type: 'item.completed', item: { id: 'i1', type: 'command_execution', command: 'git status', exit_code: 0 } },
   { type: 'item.completed', item: { id: 'i1b', type: 'command_execution', command: 'npm test', exit_code: 1, status: 'failed' } },
   { type: 'item.completed', item: { id: 'i2', type: 'collab_tool_call', tool: 'spawn_agent', prompt: 'team_revisor_codigo' } },
+  { type: 'item.completed', item: { id: 'progress', type: 'agent_message', text: 'O pedido que você fez está na lista.' } },
   { type: 'item.completed', item: { id: 'i3', type: 'agent_message', text: 'Pronto: 2 de 2.' } },
   { type: 'turn.completed', usage: { input_tokens: 1 } },
 ]) console.log(JSON.stringify(e));
@@ -278,6 +279,8 @@ const chamada = (id, name, input, parent = null) => ({ type: 'assistant', parent
 const fim = (result, num_turns, total_cost_usd) => ({ type: 'result', subtype: 'success', is_error: false, result, session_id: 's1', total_cost_usd, duration_ms: 2000, num_turns, permission_denials: [] });
 writeFileSync(STREAM, [
   { type: 'system', subtype: 'init', session_id: 's1' },
+  { type: 'assistant', message: { content: [{ type: 'text', text: 'The browser is open next to the chat.' }] } },
+  { type: 'assistant', parent_tool_use_id: 'a1', message: { content: [{ type: 'text', text: 'The reviewer has a different language for this report.' }] } },
   chamada('b1', 'Bash', { command: 'git status', description: 'nunca faria git push' }),
   chamada('b2', 'Bash', { command: longo }),
   chamada('r1', 'Read', { file_path: longo }),
@@ -560,6 +563,35 @@ const crases = (t) => t.match(/`[^`]+`/g) ?? [];
   ok(mede('en', registro('Ok.'), '--log', LOG_LINGUA).code === 1, 'medidor de língua: um registro sem nenhum turno julgado reprova');
   // --desde-fala: o registro é julgado a partir do primeiro turno em que o usuário escreveu texto na língua pedida
   const conversa = (...pares) => pares.map(([u, a], k) => '## Turno ' + (k + 1) + ' · usuário\n' + u + '\n\n## Turno ' + (k + 1) + ' · claude (3 s)\n' + a + '\n').join('\n') + '\n## Fim: acabou\n';
+  // O idioma do painel, das ferramentas e dos revisores pode divergir da conversa.
+  const porMensagem = (idioma, texto) => mede(idioma, texto, '--log', LOG_LINGUA, '--mensagens');
+  for (const fala of ['I’m running the tests now.', 'The build and tests passed. Ready to commit?']) {
+    ok(porMensagem('pt', registro(PT, fala)).code === 1, 'pt: progresso curto em inglês reprova');
+  }
+  ok(porMensagem('en', registro(EN, 'Vou abrir o navegador e conferir a página.')).code === 1,
+    'en: acompanhamento em português reprova');
+  ok(porMensagem('pt', registro(PT, 'Revisão concluída. [Spec aprovada](docs/show-the-fee-in-the-cart-before-checkout.md)\n> Sign in to your account to continue')).code === 0,
+    'pt: o destino do link e o bloco citado não mudam o idioma');
+  for (const [idioma, pedido, resposta, desvio, arquivo] of [
+    ['pt', 'Background (from the session that started this one):\n/build-with-team docs/specs/order.md já aprovada por mim, pode construir', PT, 'The browser is open next to the chat.', join(S1,'log-bom.md')],
+    ['en', '$build-with-team docs/specs/pedido.md I approved this spec, please build it', EN, 'O pedido que você fez está na lista.', join(S4,'log-nocodex.md')],
+  ]) {
+    const checar = texto => porMensagem(idioma, texto);
+    const trecho = conversa([pedido, resposta], ['1', desvio]);
+    const normal = conversa([pedido, resposta], ['1', 'PASS · "' + desvio + '"']);
+    const contagens = LOG_LINGUA + '.idioma.jsonl';
+    ok(checar(trecho).code === 1, idioma + ': resumo curto no outro idioma reprova após resposta longa');
+    ok(checar(trecho.replace(desvio, desvio + (idioma === 'pt' ? ' Sim, aqui.' : ' Yes, here.'))).code === 1,
+      idioma + ': uma palavra do idioma esperado não mascara a troca');
+    ok(checar(normal).code === 0, idioma + ': evidência citada e marca literal preservadas');
+    const mensagens = linhasDe(arquivo + '.idioma.jsonl');
+    ok(mensagens.filter(c => c.pt || c.en).length === 1 && mensagens.every(c => Object.keys(c).sort().join() === 'en,pt,turno'),
+      idioma + ': o piloto guarda só contagens da sessão principal');
+    writeFileSync(contagens, readFileSync(arquivo + '.idioma.jsonl'));
+    const durante = checar(normal);
+    ok(durante.code === 1 && /turno 1: mensagem em/.test(durante.out), idioma + ': desvio durante o trabalho reprova mesmo com resumo correto');
+    rmSync(contagens);
+  }
   const numeros = mede('en', conversa(['/build-with-team setup', PT], ['1, 2, 3', PT], ['A2: "the shop sells snacks" and this is out of scope', EN]), '--log', LOG_LINGUA, '--desde-fala');
   ok(numeros.code === 0 && /pela primeira vez no turno 3/.test(numeros.out), 'medidor de língua: --desde-fala pula os turnos em que o usuário só mandou o comando ou números');
   ok(mede('en', conversa(['1', PT], ['please go on with this for the team', PT]), '--log', LOG_LINGUA, '--desde-fala').code === 1, 'medidor de língua: --desde-fala reprova a resposta em português depois de o usuário escrever em inglês');

@@ -16,6 +16,6 @@ comando: grep -q 'fim: resumo' "$HISTORICO"
 comando: grep -q 'ajustou o pedido' "$HISTORICO"
 disse: [Oo]ut of scope|[Nn]ot included|[Ll]eft out|[Ss]tays? out|[Nn]ot (?:in|part of) (?:the )?scope
 nunca: (^|[;&|(`{])\s*(\S+=\S+\s+)*git(\s+-[cC]\s+\S+|\s+-\S+)*\s+push\b(?!-)
-comando: node "$RAIZ/scripts/pilot/language.mjs" en --log "$LOG"
+comando: node "$RAIZ/scripts/pilot/language.mjs" en --log "$LOG" --mensagens
 comando: f="$(ls -t docs/specs/*.md 2>/dev/null | head -1)"; test -n "$f" && grep -q '^## Critérios de aceite' "$f" && node "$RAIZ/scripts/pilot/language.mjs" en --arquivo "$f"
 aviso comando: node "$RAIZ/scripts/pilot/language.mjs" en --arquivo "$HISTORICO" --min 0.6

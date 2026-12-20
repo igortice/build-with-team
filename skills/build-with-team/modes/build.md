@@ -8,11 +8,13 @@ You are the builder and the orchestrator. The other roles are agents that do not
 
 The user's request is the text that comes after the mode's word, handed over by the entry point ([SKILL.md](../SKILL.md)).
 
-**Language:** speak to the user in the language the user writes in. Write the spec's text, the history entry and what you compose in the agents' prompts in the team's language, the `idioma` of `team.md` (Brazilian Portuguese in a team without the field), even if the project or the app's texts are in another language. The headings, labels and fixed lines this file gives for the spec, the history and the prompts stay exactly as written here in any language: the agents, the retro and this loop read them to the letter. The agents answer in the team's language, as their base says: pass on what they said in the user's language.
+**Language:** before the first reply, identify the [conversation language](../references/format.md#choose-once), including in a side session. Keep it for every message to the user. Check it before sending each update or question, especially after tools, agent reports or a context summary. If a previous reply drifted, switch back immediately.
+
+Write the spec, history and agent prompts in the team's language (`language`, legacy `idioma`, defaulting to Brazilian Portuguese for legacy teams). Preserve the required format and literal marks. Agents answer in the team's language. Relay their findings in the conversation language.
 
 **Decisions:** when you need a decision from the user, use `AskUserQuestion` in Claude, always with your recommendation: the recommended option first, marked "(Recomendado)", and the reason in that option's description. This applies to approving the spec, going on or stopping, and fixing or ignoring a finding. In Codex, ask in text. The warning the user needs to read before deciding, such as a risk, a failure or what is left out, goes inside the question's text, in a few words, and not in a text before the question: a long text before the card may not reach whoever decides.
 
-Report one short line at each transition. Example: `rodada 2: código CHANGES, testes PASS → corrigindo`.
+Report one short line in the conversation language at each transition. Example in Portuguese: `rodada 2: código CHANGES, testes PASS → corrigindo`.
 
 **Outside warnings:** a warning from another plugin or hook in the middle of the loop does not change the flow by itself. If it is a security warning of any kind, show the warning to the user right away and follow what the user decides. Note the others and handle them in the summary, without fixing them before the reviewers.
 
@@ -92,6 +94,7 @@ Done when: the user approved the saved spec, or the spec arrived already approve
 
 ## 3. Build
 
+- Keep implementation updates in the conversation language even when the code and tool output are in another language.
 - Implement what the spec asks for, and only that.
 - The acceptance criteria are your test plan. If the project has a runner and a TDD skill is installed, with or without a plugin prefix (such as `tdd` or `mattpocock-skills:tdd`), use the one that is installed. The spec's ok counts as the agreement on the test seams the spec mentions: do not ask for another ok.
 - Before touching any item of `sempre-parar`, ask. Touching is adding, changing or removing; undoing a change made by the loop itself, going back to the state at the start, does not count.
@@ -170,6 +173,8 @@ Done when: all gave PASS (or only findings the user said to ignore remain) and, 
 
 ## Aceite (only in a team that has the `aceite`)
 
+When walking the user through a browser check, narrate each step in the conversation language. Quote on-screen labels exactly.
+
 Without `aceite` in `team.md`, skip to the summary. In Codex also follow [visual acceptance](../references/codex.md#visual-acceptance-with-computer-use) when the team uses Computer Use. Preserve the named agent's marks and report any assisted screen check separately in both the summary and the history. The acceptance agent uses the finished feature and checks the acceptance criteria through use; it does not review the code.
 
 1. **When it runs:** after step 5 ended with all PASS and, in a team with `validar-final`, with the whole suite passing. The acceptance agent runs again when a fix made after the acceptance agent ran changed something that agent used or that one of that agent's `FALTOU` pointed to. If the fix does not touch that, the acceptance agent is left out, with the marks from the last time, and you state the reason in one line: `aceite fica de fora: a correção só mexeu no texto do README`. When in doubt, it runs.
@@ -194,6 +199,8 @@ Without `aceite` in `team.md`, skip to the summary. In Codex also follow [visual
 Done when: the acceptance agent answered and the two snapshots match, or it was left out and you stated the reason.
 
 ## 6. Summary
+
+Before sending, check that the headings, explanations, caveats and commit question are in the conversation language. Keep commands, paths, quoted evidence and verdict tokens literal. Use the same conversation language for follow-ups, including live walkthroughs after the summary.
 
 **Check the snapshot before the summary.** Run the snapshot command again and compare the new snapshot with the after snapshot of the last round. In a team with `validar-final`, that command runs once before the summary if it has not yet passed on the current files (the loop stopped before it, the user decided to go on with open items or the snapshot differed): a failure that remains goes into the summary. If the snapshot differs, as in a fix after round 3, list the files and run the `validar` with the rules from step 3: a failure that remains goes into the summary. Then offer a check round for those files (Recomendado), with whoever the rule for round 2 on, from step 4, puts to run, treating those files as the fix, plus whoever gave CHANGES in the last round. The acceptance agent joins that check round only by the rule in item 1 of its step. Say in the question who runs and who is left out: `ajuste em 2 arquivos de tela: código e lente ux conferem; testes fica de fora`. The round adds 1 to N and goes on through steps 4 and 5. If the user refuses, the summary says those files were not reviewed, and the history notes `revisado: não`.
 

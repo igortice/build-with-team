@@ -5,7 +5,7 @@ argument-hint: "setup | show | update [what to change] | retro | <feature or pat
 license: MIT
 compatibility: Requires a Git repository and Node.js 22.20+
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   repository: https://github.com/igortice/build-with-team
 ---
 
@@ -85,7 +85,7 @@ Respect the mode’s permission to start. Before reading team contents, use the 
 - Read the whole mode file and follow it. In Codex also read [the Codex procedure](references/codex.md) before running the mode. Its panel, staging, installation and history instructions take precedence over generic steps. For a visual mode use `codex.mjs painel` to open the private preview. A saved HTML file alone does not confirm the panel opened.
 - When a mode tells you to follow another ("follow the show mode"), read that other mode's file and follow it, with the request the first one passes on.
 - `<pasta desta skill>`, in the modes and the references, is the folder of this `SKILL.md`, not the `modes/` folder: `scripts/` and `references/` start from this skill's folder. The links inside the files are relative to the file itself.
-- After a context summary, if the text of the mode in progress is no longer whole in the conversation, read its file again before going on.
+- After a context summary, restore the conversation language before replying. If the mode in progress is no longer whole in the conversation, read its file again before going on.
 
 ## Common rules
 
@@ -93,7 +93,8 @@ Respect the mode’s permission to start. Before reading team contents, use the 
 
 - **Language:** this entry point and each mode speak to the user in the language the user is writing in, and write what they compose in the team files, the spec and the history in the team's language: `language` (legacy `idioma`) in `team.md`, which is Brazilian Portuguese (`pt-BR`) in a legacy team without that field. Neither changes because the project, the tools or the app's texts are in another language. Each file details what it writes.
   - **Panel locale.** Use the team language, independently of the chat. Portuguese teams use pt-BR. All others use en.
-  - **With no text of the user's to go by** (the command alone, at the start of a conversation): use the team's language; with no team, the language of the instructions the user and the project wrote for the tool (`AGENTS.md`, `CLAUDE.md`); if they do not settle it, English.
+  - **Conversation continuity.** Keep the user's language across progress updates, questions, summaries and follow-ups. In a side session, recover it from the original request or the parent conversation before applying any fallback. Follow the [language contract](references/format.md#choose-once).
+  - **With no conversation language to go by** (a bare command in a new chat), use the team's language. With no team, use the language of the user's and project's written instructions (`AGENTS.md`, `CLAUDE.md`), then English. Explicit reply instructions always take precedence.
   - **The Portuguese wording quoted in these files:** the sentences, questions, card options and marks these files quote for the chat and the cards, such as "Aprovo, pode gravar" or "(Recomendado)", are the Brazilian Portuguese wording. In another language, say the same thing in that language. This also applies to the questions here, such as "modo ou feature?" and "pelo time ou direto no código?".
   - **What the user types:** a word or phrase these files recognise in the user's message, such as `ensaio`, "prova do aceite" or "já aprovei", counts by its meaning in any language. The exception is the first word of the request after the command: it opens a mode only when it is exactly one of the mode words, as written.
   - **Literal values.** Keep paths, identifiers, code, protocol tokens and verbatim evidence unchanged. Localize human content, including titles and the complete role base, following the storage contract. Preserve the historical template exactly for existing version 1 teams.

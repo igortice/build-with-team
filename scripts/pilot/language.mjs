@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Em que língua está um texto: a fala do assistente num registro do piloto (--log) ou um arquivo (--arquivo).
-// Uso: node language.mjs <pt|en> --log <log.md> [--desde N] [--desde-fala] [--min 0.7]
+// Uso: node language.mjs <pt|en> --log <log.md> [--desde N] [--desde-fala] [--min 0.7] [--mensagens]
 //      node language.mjs <pt|en> --arquivo <arquivo> [--min 0.7]
 // Conta as palavras que só existem numa das duas línguas, fora de bloco de código, de crases e de aspas duplas (um
 // rótulo ou um nome citado não conta), e sai com 1 se a parte da língua pedida ficar abaixo do mínimo. No registro,
@@ -10,7 +10,7 @@
 // Com --desde-fala, o registro é julgado a partir do primeiro turno em que o usuário escreveu texto na língua pedida
 // (uma resposta só com números ou com o comando não tem língua); sem nenhum turno assim, reprova.
 // Código de saída: 0 está na língua, 1 não está ou não deu para provar, 2 uso errado.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const SO = {
@@ -28,6 +28,17 @@ export const limpar = (t) => t.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*
 export function medir(t) {
   const c = { pt: 0, en: 0 };
   for (const p of limpar(t).toLowerCase().match(/\p{L}+/gu) || []) { if (SO.pt.has(p)) c.pt++; else if (SO.en.has(p)) c.en++; }
+  return c;
+}
+
+// No acompanhamento do Build, preserve o texto do link e descarte o destino e
+// os blocos citados. O vocabulário extra só vale para a checagem por mensagem.
+const prosa = texto => limpar(texto).replace(/^\s*>.*$/gm, ' ').replace(/\]\([^)\n]*\)/g, ']');
+export function medirMensagem(texto) {
+  const fala = prosa(texto);
+  const c = medir(fala);
+  c.pt += (fala.match(/\b(?:vou|abrir|navegador|conferir|página|agora|testes|passaram|corrigindo)\b/giu) ?? []).length;
+  c.en += (fala.match(/\b(?:now|running|passed|ready|opening|checking|browser|page|fixing)\b/giu) ?? []).length;
   return c;
 }
 
@@ -94,6 +105,29 @@ function principal() {
     console.log(`o usuário escreveu em ${lingua} pela primeira vez no turno ${n}; julgo a partir do turno ${desde}`);
   }
   const lidos = turnos(registro).filter((t) => t.n >= desde);
+  if (a.includes('--mensagens')) {
+    // Uma atualização breve ou o resumo podem mudar de língua dentro do mesmo
+    // turno. Exija quatro sinais e pelo menos 80% na outra língua para não
+    // penalizar um rótulo isolado nem ocultar a troca por uma palavra local.
+    const outra = lingua === 'pt' ? 'en' : 'pt';
+    const conferir = (turno, c) => {
+      if (turno >= desde && c[outra] >= 4 && c[outra] >= 4 * c[lingua]) {
+        console.log('turno ' + turno + ': mensagem em ' + outra + ', esperado ' + lingua);
+        process.exitCode = 1;
+      }
+    };
+    const arquivo = log + '.idioma.jsonl';
+    if (existsSync(arquivo)) {
+      for (const linha of readFileSync(arquivo, 'utf8').split('\n').filter(Boolean)) {
+        const c = JSON.parse(linha);
+        conferir(c.turno, c);
+      }
+    }
+    for (const t of lidos) {
+      conferir(t.n, medirMensagem(t.texto));
+      t.texto = prosa(t.texto);
+    }
+  }
   for (const t of lidos) {
     const j = julgar(t.texto, lingua, min);
     if (!j.julgado) { console.log(`turno ${t.n}: só ${j.palavras} palavra(s) contada(s), não julgo`); continue; }

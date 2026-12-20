@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-20
+
+### Fixed
+
+- **Conversation language during Build.** The skill now tells the builder to keep progress updates, questions, browser walkthroughs and the final summary in the user's language, even when tools or reviewers respond in another language.
+- **Side sessions and resumes.** The builder recovers the conversation language from the user's original request or the parent conversation. An automatically generated introduction or context summary no longer serves as a language preference.
+
+### Changed
+
+- Added regression checks for English and Brazilian Portuguese, including short updates and final replies. The pilot records word counts for each visible assistant message without copying the message text into the language log.
+
+Team files, agent prompts and panels keep their configured language. Existing teams need no migration.
+
 ## [1.0.1] - 2026-12-20
 
 This patch preserves the five modes and both team formats. Existing teams can keep their current files and settings.
@@ -67,6 +80,7 @@ First tagged public release of the unified `build-with-team` skill for **Claude 
 - **2026-12-11 (`f1b1a4d`–`62d6aa4`):** Consolidated the original five separate skills into one skill (`build-with-team`) with five modes (`setup`, `show`, `update`, `build`, `retro`) and required immediate reporting of any security warning during Build.
 - **2026-12-03 (`8bb6ace`, `3f93c2f`):** Initial public release of Build with Team (five-skill layout).
 
-[Unreleased]: https://github.com/igortice/build-with-team/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/igortice/build-with-team/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/igortice/build-with-team/releases/tag/v1.0.2
 [1.0.1]: https://github.com/igortice/build-with-team/releases/tag/v1.0.1
 [1.0.0]: https://github.com/igortice/build-with-team/releases/tag/v1.0.0
